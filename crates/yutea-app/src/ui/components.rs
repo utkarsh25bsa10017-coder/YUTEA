@@ -101,30 +101,33 @@ impl YuteaApp {
                                 }
                             }
                         }
-                        let detect = match kind {
-                            Component::Wine => Some(components::detect_wine as fn() -> Option<std::path::PathBuf>),
-                            Component::Gptk => Some(components::detect_gptk as fn() -> Option<std::path::PathBuf>),
-                            _ => None,
-                        };
-                        if let Some(detect) = detect {
-                            if ui.button("Auto-detect").clicked() {
-                                match detect() {
-                                    Some(found) if kind == Component::Gptk => match components::import(kind, &found) {
-                                        Ok(p) => {
-                                            kind.set_path(&mut self.settings, Some(p));
-                                            settings_changed = true;
-                                            notes.push((true, "✔ Imported Game Porting Toolkit".into()));
-                                        }
-                                        Err(e) => notes.push((false, format!("✖ {e:#}"))),
-                                    },
-                                    Some(found) => {
-                                        // Lets macOS run Wine installed without --no-quarantine.
-                                        yutea_core::fsutil::strip_quarantine(&found);
-                                        kind.set_path(&mut self.settings, Some(found));
-                                        settings_changed = true;
-                                    }
-                                    None => notes.push((false, format!("✖ {} not found. {}", kind.label(), kind.how_to_get()))),
+                        if matches!(kind, Component::Wine | Component::Gptk) && ui.button("Auto-detect").clicked() {
+                            let found = match kind {
+                                Component::Gptk => components::detect_gptk(&self.settings),
+                                _ => components::detect_wine(),
+                            };
+                            match found {
+                                // Built into the selected Wine: use it as is.
+                                Some(found) if kind == Component::Gptk && components::wine_has_d3dmetal(&found) => {
+                                    kind.set_path(&mut self.settings, Some(found));
+                                    settings_changed = true;
+                                    notes.push((true, "✔ D3DMetal: included in your Game Porting Toolkit Wine".into()));
                                 }
+                                Some(found) if kind == Component::Gptk => match components::import(kind, &found) {
+                                    Ok(p) => {
+                                        kind.set_path(&mut self.settings, Some(p));
+                                        settings_changed = true;
+                                        notes.push((true, "✔ Imported Game Porting Toolkit".into()));
+                                    }
+                                    Err(e) => notes.push((false, format!("✖ {e:#}"))),
+                                },
+                                Some(found) => {
+                                    // Lets macOS run Wine installed without --no-quarantine.
+                                    yutea_core::fsutil::strip_quarantine(&found);
+                                    kind.set_path(&mut self.settings, Some(found));
+                                    settings_changed = true;
+                                }
+                                None => notes.push((false, format!("✖ {} not found. {}", kind.label(), kind.how_to_get()))),
                             }
                         }
                         if path.is_some() && ui.button("Clear").clicked() {
@@ -177,6 +180,7 @@ impl YuteaApp {
             self.start_auto_setup(ctx);
         }
         if settings_changed {
+            self.settings.sync_wine_d3dmetal();
             self.save_settings();
             if let Err(e) = runtime::reset_variants() {
                 notes.push((false, format!("✖ {e:#}")));

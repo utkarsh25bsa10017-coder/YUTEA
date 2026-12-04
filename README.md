@@ -106,16 +106,16 @@ folder Steam downloads your games into.
 The first build takes a few minutes and ends with **"Built dist/YUTEA.app"**.
 If it stops with `error[...]` lines, copy the whole output and report it.
 
-### Step 4 — Download Apple's Game Porting Toolkit (Apple Silicon + macOS 14+ only)
+### Step 4 — D3DMetal (nothing to do in most cases)
 
-This adds **D3DMetal**, which DirectX 12 games (GTA V Enhanced, RDR2) need. Apple
-only offers it after you sign in, so this is the one download YUTEA can't do for you.
+DirectX 12 games (GTA V Enhanced, RDR2) need Apple's **D3DMetal**. On Apple
+Silicon with macOS 14+, the *Game Porting Toolkit Wine* that YUTEA downloads in
+Step 5 already includes it, so you can skip this step.
 
+Only if you use a different Wine build, or want a newer D3DMetal from Apple:
 1. Go to https://developer.apple.com/games/ and sign in with your Apple ID (free).
 2. Download **Game Porting Toolkit**. Leave the `.dmg` file in your **Downloads**
    folder. You don't have to open it.
-
-Skip this step on Ventura or an Intel Mac.
 
 ### Step 5 — Open YUTEA (setup is automatic)
 
@@ -127,14 +127,15 @@ On first launch YUTEA sets itself up. The status bar shows what it's doing:
 - finds Wine, or downloads it (*Game Porting Toolkit Wine* on macOS 14+, *Wine
   Stable* on Ventura, about 250 MB)
 - downloads **DXVK** and **DXMT**
-- imports **D3DMetal** from the Game Porting Toolkit `.dmg` in Downloads
+- turns on **D3DMetal** (built into the Game Porting Toolkit Wine, or imported
+  from a Game Porting Toolkit `.dmg` in Downloads)
 - creates the `~/YUTEA` game folder and saves the preferences
 
 Wait for **✔ Setting up YUTEA: all components ready**. To see each step, click
 **History** in the bottom-right.
 
-Downloaded the Game Porting Toolkit later? Quit and reopen YUTEA, or click
-**⚙ Components → ⟳ Set up everything automatically**.
+D3DMetal shows as not set up? Click **⚙ Components → D3DMetal → Auto-detect**,
+or **⟳ Set up everything automatically**.
 
 ### Step 6 — Create a bottle for the game
 
@@ -246,7 +247,7 @@ Most problems show up in the bottle's **Logs** tab. Open the newest log first.
 | `cargo: command not found` | Step 2 again, then `source "$HOME/.cargo/env"` |
 | Build stops with `error[E…]` | Copy the full output and report it |
 | Setup failed / Wine not found | Check your internet connection, then **⚙ Components → ⟳ Set up everything automatically**. Details are in **History**. Manual alternative: `brew install --cask gcenx/wine/game-porting-toolkit` (macOS 14+) or `brew install --cask gcenx/wine/wine-stable` (Ventura), then Wine runtime → Auto-detect |
-| D3DMetal is greyed out | The reason is shown in the list: needs Apple Silicon, macOS 14+, and the Game Porting Toolkit imported |
+| D3DMetal is greyed out | The reason is shown in the list: needs Apple Silicon, macOS 14+, and D3DMetal set up (**⚙ Components → D3DMetal → Auto-detect**) |
 | Wine says "bad CPU type" | Install Rosetta 2 (Step 2) |
 | Steam window is black or blank | Wait a minute on the first start. Otherwise **⏹ Kill All**, then launch Steam again |
 | Game doesn't start | **⏹ Kill All**, launch again. Then try another backend in **Settings → Graphics backend** (D3DMetal ↔ DXMT/DXVK for DX11 games) |

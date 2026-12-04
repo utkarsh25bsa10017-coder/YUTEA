@@ -82,7 +82,9 @@ pub fn needed(s: &Settings, sys: &SystemInfo) -> bool {
         && (!components::ok(Component::Wine, s)
             || !components::ok(Component::Dxvk, s)
             || (wants_dxmt(sys) && !components::ok(Component::Dxmt, s))
-            || (wants_d3dmetal(sys) && !components::ok(Component::Gptk, s) && find_gptk_source().is_some())
+            || (wants_d3dmetal(sys)
+                && !components::ok(Component::Gptk, s)
+                && (wine_d3dmetal(s).is_some() || find_gptk_source().is_some()))
             || !sys.rosetta_installed
             || !s.library_dir.exists())
 }
@@ -151,11 +153,19 @@ pub fn run(s: &mut Settings, sys: &SystemInfo, progress: &mut dyn FnMut(&str)) -
 
     if wants_d3dmetal(sys) && !components::ok(Component::Gptk, s) {
         progress("Looking for Apple's Game Porting Toolkit");
-        match import_gptk() {
+        let found = match wine_d3dmetal(s) {
+            Some(wine) => Ok(Some(wine)),
+            None => import_gptk(),
+        };
+        match found {
             Ok(Some(p)) => {
                 s.gptk_dir = Some(p);
                 changed = true;
-                steps.push(Step::done("D3DMetal imported from Game Porting Toolkit"));
+                steps.push(Step::done(if s.gptk_dir == s.wine_root {
+                    "D3DMetal: included in the Game Porting Toolkit Wine"
+                } else {
+                    "D3DMetal imported from Game Porting Toolkit"
+                }));
             }
             Ok(None) => steps.push(Step::info(
                 "D3DMetal (for DirectX 12 games like GTA V Enhanced and RDR2): download \"Game Porting Toolkit\" from developer.apple.com/games into your Downloads folder. YUTEA imports it automatically next time it opens.",
@@ -357,9 +367,14 @@ fn github_asset(repo: &str, want: &dyn Fn(&str) -> bool) -> Result<(String, Stri
     bail!("no matching download found on github.com/{repo}")
 }
 
+/// The Wine YUTEA uses, if D3DMetal is built into it.
+fn wine_d3dmetal(s: &Settings) -> Option<PathBuf> {
+    s.wine_root.clone().filter(|w| components::wine_has_d3dmetal(w))
+}
+
 /// A mounted Game Porting Toolkit disk image, or a GPTK `.dmg` in Downloads/Desktop.
 fn find_gptk_source() -> Option<PathBuf> {
-    if let Some(p) = components::detect_gptk() {
+    if let Some(p) = components::detect_gptk_volume() {
         return Some(p);
     }
     find_gptk_dmg()
@@ -373,7 +388,11 @@ fn find_gptk_dmg() -> Option<PathBuf> {
         .flat_map(|rd| rd.flatten().map(|e| e.path()))
         .filter(|p| {
             let n = p.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_lowercase();
-            n.ends_with(".dmg") && n.contains("porting") && n.contains("toolkit")
+            n.ends_with(".dmg")
+                && ((n.contains("porting") && n.contains("toolkit"))
+                    || n.contains("gptk")
+                    || n.starts_with("evaluation_environment")
+                    || n.starts_with("evaluation environment"))
         })
         .collect();
     // Newest first.
@@ -383,7 +402,7 @@ fn find_gptk_dmg() -> Option<PathBuf> {
 
 /// Import D3DMetal from a mounted disk image or by mounting a downloaded .dmg.
 fn import_gptk() -> Result<Option<PathBuf>> {
-    if let Some(mounted) = components::detect_gptk() {
+    if let Some(mounted) = components::detect_gptk_volume() {
         return components::import(Component::Gptk, &mounted).map(Some);
     }
     let Some(dmg) = find_gptk_dmg() else { return Ok(None) };

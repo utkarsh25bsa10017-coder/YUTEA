@@ -52,6 +52,10 @@ pub fn for_backend(s: &Settings, backend: Backend) -> Result<Runtime> {
     match backend {
         Backend::D3DMetal => {
             let gptk = s.gptk_dir.clone().ok_or_else(|| anyhow!("Game Porting Toolkit is not set up"))?;
+            // Game Porting Toolkit Wine: D3DMetal is already inside it.
+            if gptk == base {
+                return Ok(Runtime::new(base));
+            }
             variant(&base, "d3dmetal", &gptk, |dst, src| {
                 fsutil::merge_tree(&src.join("lib"), &dst.join("lib"))
             })

@@ -122,6 +122,26 @@ impl Settings {
                 }
             }
         }
+        self.sync_wine_d3dmetal() || changed
+    }
+
+    /// Gcenx's Game Porting Toolkit Wine has D3DMetal built in: use it when
+    /// no other D3DMetal is set, and drop one that belongs to a Wine that is
+    /// no longer selected. Returns true if anything changed.
+    pub fn sync_wine_d3dmetal(&mut self) -> bool {
+        let mut changed = false;
+        if self.gptk_dir.as_ref().is_some_and(|g| {
+            components::is_valid(components::Component::Wine, g) && Some(g) != self.wine_root.as_ref()
+        }) {
+            self.gptk_dir = None;
+            changed = true;
+        }
+        if self.gptk_dir.is_none() {
+            if let Some(wine) = self.wine_root.clone().filter(|w| components::wine_has_d3dmetal(w)) {
+                self.gptk_dir = Some(wine);
+                changed = true;
+            }
+        }
         changed
     }
 }

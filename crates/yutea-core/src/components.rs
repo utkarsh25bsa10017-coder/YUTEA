@@ -47,7 +47,7 @@ impl Component {
                 "Install Wine in Terminal, then press Auto-detect:\n  macOS 14 or newer:  brew install --cask gcenx/wine/game-porting-toolkit\n  macOS 13 Ventura:   brew install --cask gcenx/wine/wine-stable\nOr press Choose folder… and pick the Wine .app."
             }
             Component::Gptk => {
-                "Download \"Game Porting Toolkit\" from developer.apple.com/games (free Apple ID), open the .dmg, then press Detect or import its 'redist' folder."
+                "The Game Porting Toolkit Wine (YUTEA downloads it on macOS 14+) already includes D3DMetal: press Auto-detect. With another Wine, download \"Game Porting Toolkit\" from developer.apple.com/games (free Apple ID), open the .dmg, then press Auto-detect or import its 'redist' folder."
             }
             Component::Dxvk => {
                 "Download a release from github.com/Gcenx/DXVK-macOS (the file WITHOUT \"builtin\" in its name), extract it, and import the folder that contains x64/ and x32/."
@@ -82,10 +82,9 @@ pub fn is_valid(kind: Component, dir: &Path) -> bool {
         Component::Wine => {
             dir.join("bin/wine").exists() || dir.join("bin/wine64").exists()
         }
-        Component::Gptk => {
-            dir.join("lib/external/D3DMetal.framework").exists()
-                || dir.join("lib/wine/x86_64-windows/d3d12.dll").exists()
-        }
+        // Every GPTK redist (and Gcenx's Game Porting Toolkit Wine) has this.
+        // Don't accept d3d12.dll alone: stock Wine ships one too.
+        Component::Gptk => dir.join("lib/external/D3DMetal.framework").exists(),
         Component::Dxvk => dir.join("x64").is_dir(),
         Component::Dxmt => {
             dir.join("x86_64-windows").is_dir()
@@ -216,15 +215,33 @@ pub fn detect_wine_all() -> Vec<PathBuf> {
     found
 }
 
+/// True if this Wine install has D3DMetal built in (Gcenx's Game Porting
+/// Toolkit Wine does). Then it needs no separate GPTK copy.
+pub fn wine_has_d3dmetal(wine_root: &Path) -> bool {
+    is_valid(Component::Wine, wine_root) && is_valid(Component::Gptk, wine_root)
+}
+
+/// Find D3DMetal: built into the Wine YUTEA uses, or on a mounted
+/// Game Porting Toolkit disk image.
+pub fn detect_gptk(s: &Settings) -> Option<PathBuf> {
+    s.wine_root
+        .clone()
+        .filter(|w| wine_has_d3dmetal(w))
+        .or_else(detect_gptk_volume)
+}
+
 /// Find a mounted Game Porting Toolkit disk image.
-pub fn detect_gptk() -> Option<PathBuf> {
+pub fn detect_gptk_volume() -> Option<PathBuf> {
     let vols = std::fs::read_dir("/Volumes").ok()?;
     vols.flatten()
         .map(|e| e.path())
         .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with("Evaluation environment for Windows games"))
+            p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                let n = n.to_lowercase();
+                n.starts_with("evaluation environment for windows games")
+                    || n.contains("porting toolkit")
+                    || n.contains("gptk")
+            })
         })
         .find_map(|p| normalize(Component::Gptk, &p))
 }
