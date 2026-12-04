@@ -15,7 +15,7 @@ use crate::{
     settings::Settings,
     system::SystemInfo,
 };
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -60,6 +60,13 @@ struct Asset {
     name: String,
     browser_download_url: String,
 }
+
+/// Direct links to known-good releases. Tried first; the GitHub release list
+/// is only used if one of these ever disappears.
+const WINE_GPTK_URL: &str = "https://github.com/Gcenx/game-porting-toolkit/releases/download/Game-Porting-Toolkit-3.0-3/game-porting-toolkit-3.0-3.tar.xz";
+const WINE_STABLE_URL: &str = "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.0_1/wine-stable-11.0_1-macos-x64.tar.xz";
+const DXVK_URL: &str = "https://github.com/Gcenx/DXVK-macOS/releases/download/v1.10.3-20230507-repack/dxvk-macOS-async-v1.10.3-20230507-repack.tar.gz";
+const DXMT_URL: &str = "https://github.com/3Shain/dxmt/releases/download/v0.80/dxmt-v0.80-builtin.tar.gz";
 
 fn wants_d3dmetal(sys: &SystemInfo) -> bool {
     sys.apple_silicon && sys.at_least(14, 0)
@@ -116,7 +123,7 @@ pub fn run(s: &mut Settings, sys: &SystemInfo, progress: &mut dyn FnMut(&str)) -
 
     if !components::ok(Component::Dxvk, s) {
         progress("Downloading DXVK");
-        match fetch_component(Component::Dxvk, "Gcenx/DXVK-macOS", |n| {
+        match fetch_component(Component::Dxvk, "Gcenx/DXVK-macOS", DXVK_URL, |n| {
             n.starts_with("dxvk-macOS") && n.ends_with(".tar.gz") && !n.contains("builtin") && !n.contains("CrossOver")
         }) {
             Ok(p) => {
@@ -130,7 +137,9 @@ pub fn run(s: &mut Settings, sys: &SystemInfo, progress: &mut dyn FnMut(&str)) -
 
     if wants_dxmt(sys) && !components::ok(Component::Dxmt, s) {
         progress("Downloading DXMT");
-        match fetch_component(Component::Dxmt, "3Shain/dxmt", |n| n.starts_with("dxmt-") && n.ends_with(".tar.gz")) {
+        match fetch_component(Component::Dxmt, "3Shain/dxmt", DXMT_URL, |n| {
+            n.starts_with("dxmt-") && n.ends_with(".tar.gz")
+        }) {
             Ok(p) => {
                 s.dxmt_dir = Some(p);
                 changed = true;
@@ -186,9 +195,9 @@ fn download_wine(sys: &SystemInfo, progress: &mut dyn FnMut(&str)) -> Result<Pat
     };
     progress(&format!("Downloading {label} (about 250 MB)"));
     let extracted = if sys.at_least(14, 0) {
-        fetch_extract(repo, |n| n.starts_with("game-porting-toolkit") && n.ends_with(".tar.xz"))?
+        fetch_extract(repo, WINE_GPTK_URL, |n| n.starts_with("game-porting-toolkit") && n.ends_with(".tar.xz"))?
     } else {
-        fetch_extract(repo, |n| n.starts_with("wine-stable") && n.ends_with(".tar.xz"))?
+        fetch_extract(repo, WINE_STABLE_URL, |n| n.starts_with("wine-stable") && n.ends_with(".tar.xz"))?
     };
     let app = find_app(&extracted).with_context(|| format!("no .app inside the {label} download"))?;
     let apps_dir = paths::components_dir().join("apps");
@@ -234,44 +243,109 @@ fn find_app(dir: &Path) -> Option<PathBuf> {
 
 /// Download a release from GitHub and copy the valid component folder into
 /// YUTEA's Components folder.
-fn fetch_component(kind: Component, repo: &str, want: impl Fn(&str) -> bool) -> Result<PathBuf> {
-    let extracted = fetch_extract(repo, want)?;
+fn fetch_component(kind: Component, repo: &str, pinned: &str, want: impl Fn(&str) -> bool) -> Result<PathBuf> {
+    let extracted = fetch_extract(repo, pinned, want)?;
     let result = components::import(kind, &extracted);
     let _ = std::fs::remove_dir_all(extracted.parent().unwrap_or(&extracted));
     result
 }
 
-/// Download the newest matching release file and extract it. Returns the
-/// folder it was extracted into.
-fn fetch_extract(repo: &str, want: impl Fn(&str) -> bool) -> Result<PathBuf> {
-    let (name, url) = github_asset(repo, &want)?;
+/// Download a release file and extract it: the known-good link first, then
+/// the newest matching file from GitHub's release list. Returns the folder it
+/// was extracted into.
+fn fetch_extract(repo: &str, pinned: &str, want: impl Fn(&str) -> bool) -> Result<PathBuf> {
+    match download_extract(pinned) {
+        Ok(dir) => Ok(dir),
+        Err(first) => {
+            let (_, url) = github_asset(repo, &want)
+                .map_err(|e| anyhow!("{first:#}\nAlso tried GitHub's release list: {e:#}"))?;
+            download_extract(&url).map_err(|e| anyhow!("{first:#}\nAlso tried {url}: {e:#}"))
+        }
+    }
+}
+
+fn download_extract(url: &str) -> Result<PathBuf> {
+    let name = url.rsplit('/').next().unwrap_or("download").to_string();
     let work = paths::cache_dir().join(format!("download-{}-{}", fsutil::unix_time(), fsutil::sanitize_name(&name)));
     let out = work.join("files");
     std::fs::create_dir_all(&out)?;
     let archive = work.join(&name);
-    fsutil::run(
-        Command::new("curl")
-            .args(["-fL", "--retry", "3", "--silent", "--show-error", "-o"])
-            .arg(&archive)
-            .arg(&url),
-    )
-    .with_context(|| format!("downloading {name}"))?;
-    fsutil::run(Command::new("tar").arg("-xf").arg(&archive).arg("-C").arg(&out))
-        .with_context(|| format!("unpacking {name}"))?;
+    let result = (|| -> Result<()> {
+        let mut cmd = curl();
+        cmd.args(["-fL", "--retry", "3", "--retry-delay", "2", "-o"]).arg(&archive).arg(url);
+        run_curl(&mut cmd).with_context(|| format!("downloading {name}"))?;
+        fsutil::run(Command::new("/usr/bin/tar").arg("-xf").arg(&archive).arg("-C").arg(&out))
+            .with_context(|| format!("unpacking {name}"))?;
+        Ok(())
+    })();
     let _ = std::fs::remove_file(&archive);
-    Ok(out)
+    match result {
+        Ok(()) => Ok(out),
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&work);
+            Err(e)
+        }
+    }
+}
+
+/// curl with a timeout and the Mac's proxy settings. Apps opened from Finder
+/// don't get Terminal's proxy variables, so read System Settings' proxy.
+fn curl() -> Command {
+    let mut c = Command::new("/usr/bin/curl");
+    c.args(["--silent", "--show-error", "--connect-timeout", "20"]);
+    if let Some(proxy) = system_proxy() {
+        c.arg("--proxy").arg(proxy);
+    }
+    c
+}
+
+fn run_curl(cmd: &mut Command) -> Result<Vec<u8>> {
+    let out = cmd.output().context("could not run curl")?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let hint = if err.contains("403") || err.contains("429") {
+            " (GitHub is limiting downloads from your network; wait an hour or try another network)"
+        } else if err.contains("resolve host") || err.contains("connect") || err.contains("timed out") {
+            " (no connection to github.com; check Wi-Fi, VPN or proxy)"
+        } else {
+            ""
+        };
+        bail!("{}{hint}", if err.is_empty() { format!("curl exited with {}", out.status) } else { err });
+    }
+    Ok(out.stdout)
+}
+
+/// HTTPS proxy from System Settings → Network → Proxies, unless the
+/// environment already sets one.
+fn system_proxy() -> Option<String> {
+    for var in ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"] {
+        if std::env::var_os(var).is_some() {
+            return None;
+        }
+    }
+    let out = Command::new("/usr/sbin/scutil").arg("--proxy").output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let value = |key: &str| -> Option<String> {
+        text.lines()
+            .map(str::trim)
+            .find_map(|l| l.strip_prefix(key)?.trim().strip_prefix(':').map(|v| v.trim().to_string()))
+    };
+    for (enable, host, port) in [("HTTPSEnable", "HTTPSProxy", "HTTPSPort"), ("HTTPEnable", "HTTPProxy", "HTTPPort")] {
+        if value(enable).as_deref() == Some("1") {
+            let h = value(host)?;
+            let p = value(port).unwrap_or_else(|| "80".into());
+            return Some(format!("http://{h}:{p}"));
+        }
+    }
+    None
 }
 
 fn github_asset(repo: &str, want: &dyn Fn(&str) -> bool) -> Result<(String, String)> {
-    let out = Command::new("curl")
-        .args(["-fsSL", "-H", "Accept: application/vnd.github+json"])
-        .arg(format!("https://api.github.com/repos/{repo}/releases?per_page=30"))
-        .output()
-        .context("could not run curl")?;
-    if !out.status.success() {
-        bail!("couldn't reach GitHub (check your internet connection)");
-    }
-    let releases: Vec<Release> = serde_json::from_slice(&out.stdout).context("unexpected reply from GitHub")?;
+    let mut cmd = curl();
+    cmd.args(["-fL", "-H", "Accept: application/vnd.github+json"])
+        .arg(format!("https://api.github.com/repos/{repo}/releases?per_page=30"));
+    let body = run_curl(&mut cmd)?;
+    let releases: Vec<Release> = serde_json::from_slice(&body).context("unexpected reply from GitHub")?;
     // Stable releases first, then pre-releases.
     for allow_pre in [false, true] {
         for r in releases.iter().filter(|r| !r.draft && (allow_pre || !r.prerelease)) {
