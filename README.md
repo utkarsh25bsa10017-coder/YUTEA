@@ -31,6 +31,7 @@ a folder on your Mac.
 ## Contents
 
 - [Step-by-step: from zero to playing](#step-by-step-from-zero-to-playing)
+- [Updating YUTEA](#updating-yutea)
 - [Recommended in-game settings](#recommended-in-game-settings)
 - [Troubleshooting](#troubleshooting)
 - [Limits](#limits)
@@ -205,6 +206,18 @@ press **Open Full Disk Access settings** and allow YUTEA.
 On the game card, click **⋯ → Create Mac app in ~/Applications**. Open
 `~/Applications/YUTEA Launchers` in Finder and drag the app to your Dock. Clicking
 it starts the game without opening YUTEA.
+
+## Updating YUTEA
+
+```bash
+cd ~/YUTEA
+git pull
+scripts/update.sh
+```
+
+`scripts/update.sh` quits YUTEA, pulls the latest code, rebuilds and replaces
+`/Applications/YUTEA.app`, then opens it. Your bottles, settings and games are
+not touched. (After this first time, just `cd ~/YUTEA && scripts/update.sh`.)
 
 ## Recommended in-game settings
 
