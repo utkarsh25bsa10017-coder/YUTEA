@@ -300,7 +300,7 @@ fn download_extract(url: &str) -> Result<PathBuf> {
 
 /// curl with a timeout and the Mac's proxy settings. Apps opened from Finder
 /// don't get Terminal's proxy variables, so read System Settings' proxy.
-fn curl() -> Command {
+pub(crate) fn curl() -> Command {
     let mut c = Command::new("/usr/bin/curl");
     c.args(["--silent", "--show-error", "--connect-timeout", "20"]);
     if let Some(proxy) = system_proxy() {
@@ -309,7 +309,7 @@ fn curl() -> Command {
     c
 }
 
-fn run_curl(cmd: &mut Command) -> Result<Vec<u8>> {
+pub(crate) fn run_curl(cmd: &mut Command) -> Result<Vec<u8>> {
     let out = cmd.output().context("could not run curl")?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();

@@ -148,7 +148,7 @@ impl YuteaApp {
                         new_hotkey = Some(self.ui.hotkey_text.trim().to_string());
                     }
                 });
-                hint(ui, "Format: modifiers + key code, e.g. control+alt+KeyH, shift+super+KeyF, alt+F12  (super = ⌘, alt = ⌥).");
+                hint(ui, "Format: modifiers + key code, e.g. control+alt+KeyH, shift+super+KeyF, alt+F12  (super = ⌘, alt = Option).");
                 ui.label(RichText::new(self.hotkey_status.as_str()).small());
                 ui.horizontal(|ui| {
                     ui.label("Position");

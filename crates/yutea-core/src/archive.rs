@@ -40,7 +40,20 @@ pub fn restore(archive: &Path) -> Result<Bottle> {
         let name = inner.file_name().unwrap().to_string_lossy().to_string();
         let target = fsutil::unique_dir(&bottles, &name);
         std::fs::rename(&inner, &target)?;
-        Bottle::load(&target)
+        let mut b = Bottle::load(&target)?;
+        // Importing the same archive twice (or next to the bottle it came
+        // from) must not give two bottles the same id.
+        let others: Vec<Bottle> = Bottle::all().into_iter().filter(|o| o.dir != b.dir).collect();
+        if others.iter().any(|o| o.config.id == b.config.id) {
+            b.config.id = crate::launcher::new_id();
+            b.save()?;
+        }
+        // Bottle names must stay unique too: use the new folder name ("Games 2").
+        if others.iter().any(|o| o.config.name.eq_ignore_ascii_case(&b.config.name)) {
+            b.config.name = target.file_name().unwrap().to_string_lossy().to_string();
+            b.save()?;
+        }
+        Ok(b)
     })();
     let _ = std::fs::remove_dir_all(&tmp);
     result

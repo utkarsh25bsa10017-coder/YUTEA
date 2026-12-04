@@ -129,6 +129,9 @@ pub struct GraphicsSettings {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct BottleConfig {
+    /// Never changes, even when the bottle is renamed. Mac launcher apps use
+    /// it to find their bottle.
+    pub id: String,
     pub name: String,
     pub windows_version: WindowsVersion,
     /// Id of the game profile this bottle was tuned for.
@@ -160,6 +163,7 @@ impl BottleConfig {
 impl Default for BottleConfig {
     fn default() -> Self {
         Self {
+            id: String::new(),
             name: "New Bottle".into(),
             windows_version: WindowsVersion::Win10,
             profile: None,
@@ -188,8 +192,15 @@ impl Bottle {
         let file = dir.join(CONFIG_FILE);
         let text = std::fs::read_to_string(&file)
             .with_context(|| format!("reading {}", file.display()))?;
-        let config = toml::from_str(&text).with_context(|| format!("parsing {}", file.display()))?;
-        Ok(Self { dir: dir.to_path_buf(), config })
+        let config: BottleConfig =
+            toml::from_str(&text).with_context(|| format!("parsing {}", file.display()))?;
+        let mut bottle = Self { dir: dir.to_path_buf(), config };
+        if bottle.config.id.is_empty() {
+            // Bottles made before ids existed get one now.
+            bottle.config.id = crate::launcher::new_id();
+            let _ = bottle.save();
+        }
+        Ok(bottle)
     }
 
     /// All bottles, sorted by name. Broken bottles are skipped.
@@ -206,13 +217,14 @@ impl Bottle {
         out
     }
 
-    /// Find a bottle by display name or folder name (case-insensitive).
+    /// Find a bottle by id, display name or folder name (case-insensitive).
     pub fn find(name: &str) -> Result<Bottle> {
         let want = name.to_lowercase();
         Bottle::all()
             .into_iter()
             .find(|b| {
-                b.config.name.to_lowercase() == want
+                b.config.id == name
+                    || b.config.name.to_lowercase() == want
                     || b.dir.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase() == want)
             })
             .with_context(|| format!("no bottle named \"{name}\""))
@@ -230,12 +242,17 @@ impl Bottle {
         if name.is_empty() {
             bail!("Give the bottle a name");
         }
+        // Launchers and the command line find bottles by name, so keep names unique.
+        if Bottle::find(name).is_ok() {
+            bail!("A bottle named \"{name}\" already exists. Pick another name.");
+        }
         std::fs::create_dir_all(paths::bottles_dir())?;
         let dir = fsutil::unique_dir(&paths::bottles_dir(), &fsutil::sanitize_name(name));
         std::fs::create_dir_all(&dir)?;
         let mut bottle = Bottle {
             dir,
             config: BottleConfig {
+                id: crate::launcher::new_id(),
                 name: name.to_string(),
                 windows_version,
                 drives: crate::drives::defaults(library_dir),
@@ -331,6 +348,7 @@ impl Bottle {
         let dir = fsutil::unique_dir(&paths::bottles_dir(), &fsutil::sanitize_name(&name));
         fsutil::clone_tree(&self.dir, &dir)?;
         let mut copy = Bottle::load(&dir)?;
+        copy.config.id = crate::launcher::new_id();
         copy.config.name = name;
         copy.save()?;
         Ok(copy)

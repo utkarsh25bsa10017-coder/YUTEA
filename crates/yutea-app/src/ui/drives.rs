@@ -95,7 +95,7 @@ impl YuteaApp {
                         }
                     });
                 ui.data_mut(|d| d.insert_temp(id, letter));
-                if ui.button("＋ Add drive from Mac folder…").clicked() {
+                if ui.button("➕ Add drive from Mac folder…").clicked() {
                     if let Some(p) = rfd::FileDialog::new().pick_folder() {
                         let label = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                         b.config.drives.push(DriveMapping { letter, path: p, label });

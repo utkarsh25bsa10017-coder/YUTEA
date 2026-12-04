@@ -89,6 +89,13 @@ impl YuteaApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let ctx = &cc.egui_ctx;
         ctx.set_visuals(egui::Visuals::dark());
+        // egui's text font has no → ● ⋯; its monospace font (Hack) does, so use
+        // it as a fallback instead of drawing empty boxes.
+        let mut fonts = egui::FontDefinitions::default();
+        if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+            family.push("Hack".to_owned());
+        }
+        ctx.set_fonts(fonts);
         ctx.style_mut(|s| {
             s.spacing.item_spacing = egui::vec2(8.0, 7.0);
             s.spacing.button_padding = egui::vec2(10.0, 5.0);
@@ -205,9 +212,8 @@ impl YuteaApp {
         let (s, sys, b) = self.snapshot(idx);
         let label = format!("{} ({})", launcher.name, b.config.name);
         self.tasks.spawn(ctx, label, move || {
-            let mut child = yutea_core::launcher::spawn_launcher(&s, &sys, &b, &launcher)?;
-            let status = child.wait()?;
-            Ok(Done::msg(format!("closed ({status})")))
+            let finished = yutea_core::launcher::run_launcher(&s, &sys, &b, &launcher)?;
+            Ok(Done::msg(finished.summary()?))
         });
     }
 
@@ -217,11 +223,10 @@ impl YuteaApp {
         let label = format!("{name} ({})", b.config.name);
         let name = name.to_string();
         self.tasks.spawn(ctx, label, move || {
-            let mut child = yutea_core::launcher::spawn(
+            let finished = yutea_core::launcher::run(
                 &s, &sys, &b, &name, &command, &args, None, &Default::default(),
             )?;
-            let status = child.wait()?;
-            Ok(Done::msg(format!("closed ({status})")))
+            Ok(Done::msg(finished.summary()?))
         });
     }
 
@@ -310,7 +315,7 @@ impl YuteaApp {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("YUTEA").size(22.0).strong().color(ACCENT));
                 ui.separator();
-                if ui.button("＋ New Bottle").clicked() {
+                if ui.button("➕ New Bottle").clicked() {
                     self.ui.new_bottle = Some(NewBottleForm::default());
                 }
                 ui.add_enabled_ui(idx.is_some(), |ui| {
@@ -398,7 +403,7 @@ impl YuteaApp {
                 ui.horizontal(|ui| {
                     ui.heading("Bottles");
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button("＋").on_hover_text("New bottle").clicked() {
+                        if ui.button("➕").on_hover_text("New bottle").clicked() {
                             self.ui.new_bottle = Some(NewBottleForm::default());
                         }
                     });
@@ -446,7 +451,7 @@ impl YuteaApp {
                     });
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                     ui.add_space(4.0);
-                    if ui.button("⤓ Import Bottle Archive…").clicked() {
+                    if ui.button("📥 Import Bottle Archive…").clicked() {
                         restore = true;
                     }
                 });
@@ -540,7 +545,7 @@ impl YuteaApp {
                 ui.add_space(10.0);
             }
             if ui
-                .add(egui::Button::new(RichText::new("＋ Create your first bottle").size(17.0)).fill(ACCENT_DARK))
+                .add(egui::Button::new(RichText::new("➕ Create your first bottle").size(17.0)).fill(ACCENT_DARK))
                 .clicked()
             {
                 self.ui.new_bottle = Some(NewBottleForm::default());

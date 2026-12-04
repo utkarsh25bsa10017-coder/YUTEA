@@ -65,9 +65,10 @@ pub fn apply(bottle: &Bottle) -> Result<()> {
         if letter == 'c' || !letter.is_ascii_lowercase() {
             continue;
         }
-        if !d.path.exists() {
-            // Create the game library folder on first use.
-            std::fs::create_dir_all(&d.path)?;
+        if !d.path.exists() && can_create(&d.path) {
+            // Create the game library folder on first use. If that fails, the
+            // drive just shows up empty instead of blocking every launch.
+            let _ = std::fs::create_dir_all(&d.path);
         }
         let link = dd.join(format!("{letter}:"));
         if std::fs::read_link(&link).ok().as_deref() != Some(d.path.as_path()) {
@@ -76,6 +77,13 @@ pub fn apply(bottle: &Bottle) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Only create a missing drive folder when its parent exists and it is not on
+/// an external disk. Creating `/Volumes/SSD/Games` while the SSD is unplugged
+/// would make a stray folder (or fail) instead of waiting for the disk.
+fn can_create(path: &Path) -> bool {
+    !path.starts_with("/Volumes") && path.parent().is_some_and(Path::exists)
 }
 
 #[cfg(unix)]

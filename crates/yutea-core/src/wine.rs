@@ -145,18 +145,21 @@ impl WineCtx {
         Ok(())
     }
 
-    /// Start a Wine program in the background, logging its output.
-    pub fn spawn(&self, name: &str, args: Vec<OsString>, workdir: Option<&Path>) -> Result<Child> {
-        let (log, _) = self.log_file(name)?;
+    /// Start a Wine program in the background, logging its output. Returns the
+    /// process and the path of its log file.
+    pub fn spawn(&self, name: &str, args: Vec<OsString>, workdir: Option<&Path>) -> Result<(Child, PathBuf)> {
+        let (log, path) = self.log_file(name)?;
         let mut cmd = self.wine(args);
         if let Some(dir) = workdir.filter(|d| d.is_dir()) {
             cmd.current_dir(dir);
         }
-        cmd.stdin(Stdio::null())
+        let child = cmd
+            .stdin(Stdio::null())
             .stdout(log.try_clone()?)
             .stderr(log)
             .spawn()
-            .context("could not start Wine")
+            .context("could not start Wine")?;
+        Ok((child, path))
     }
 
     /// Wait until every Wine process of this bottle has exited.

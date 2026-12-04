@@ -138,6 +138,24 @@ pub fn split_args(s: &str) -> Vec<String> {
     out
 }
 
+/// The last `n` non-empty lines of a text file (for error messages).
+pub fn tail_lines(path: &Path, n: usize) -> String {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return "(log could not be opened)".into();
+    };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let _ = f.seek(SeekFrom::Start(len.saturating_sub(64 * 1024)));
+    let mut buf = Vec::new();
+    let _ = f.read_to_end(&mut buf);
+    let text = String::from_utf8_lossy(&buf);
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    if lines.is_empty() {
+        return "(log is empty)".into();
+    }
+    lines[lines.len().saturating_sub(n)..].join("\n")
+}
+
 /// Seconds since the Unix epoch, used for log and id names.
 pub fn unix_time() -> u64 {
     std::time::SystemTime::now()

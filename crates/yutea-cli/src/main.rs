@@ -52,6 +52,20 @@ enum Cmd {
     },
 }
 
+/// Print how the program ended and exit with its code.
+fn report_exit(f: &launcher::Finished) -> ! {
+    match f.summary() {
+        Ok(msg) => {
+            println!("{msg}");
+            std::process::exit(if f.steam_running { 0 } else { f.status.code().unwrap_or(0) });
+        }
+        Err(e) => {
+            eprintln!("{e:#}");
+            std::process::exit(f.status.code().unwrap_or(1));
+        }
+    }
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let settings = Settings::load();
@@ -86,13 +100,13 @@ fn main() -> Result<()> {
             let Some(l) = b.launcher(&key).cloned() else {
                 bail!("bottle \"{}\" has no launcher \"{key}\"", b.config.name);
             };
-            let status = launcher::spawn_launcher(&settings, &sys, &b, &l)?.wait()?;
-            std::process::exit(status.code().unwrap_or(0));
+            let finished = launcher::run_launcher(&settings, &sys, &b, &l)?;
+            report_exit(&finished);
         }
         Cmd::Run { bottle, command, args } => {
             let b = Bottle::find(&bottle)?;
-            let status = launcher::spawn(&settings, &sys, &b, "cli", &command, &args, None, &Default::default())?.wait()?;
-            std::process::exit(status.code().unwrap_or(0));
+            let finished = launcher::run(&settings, &sys, &b, "cli", &command, &args, None, &Default::default())?;
+            report_exit(&finished);
         }
         Cmd::Kill { bottle } => {
             let b = Bottle::find(&bottle)?;

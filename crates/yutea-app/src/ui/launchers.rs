@@ -92,7 +92,7 @@ impl YuteaApp {
 
         if !b.config.launchers.is_empty() {
             ui.add_space(10.0);
-            if ui.button("＋ Add launcher (Run Command)…").clicked() {
+            if ui.button("➕ Add launcher (Run Command)…").clicked() {
                 bottle_action = Some(BottleAction::RunCommand);
             }
         }

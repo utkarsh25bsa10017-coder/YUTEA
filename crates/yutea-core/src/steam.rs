@@ -3,7 +3,6 @@
 use crate::{bottle::Bottle, drives, launcher::Launcher, paths, settings::Settings, system::SystemInfo, wine};
 use anyhow::{bail, Context, Result};
 use std::path::PathBuf;
-use std::process::Command;
 
 pub const SETUP_URL: &str = "https://cdn.cloudflare.steamstatic.com/client/installer/SteamSetup.exe";
 pub const STEAM_EXE: &str = r"C:\Program Files (x86)\Steam\steam.exe";
@@ -12,8 +11,13 @@ pub fn steam_dir(b: &Bottle) -> PathBuf {
     b.drive_c().join("Program Files (x86)/Steam")
 }
 
+/// Steam's installer writes `Steam.exe`; match any letter case so this also
+/// works on case-sensitive disks.
 pub fn is_installed(b: &Bottle) -> bool {
-    steam_dir(b).join("steam.exe").exists()
+    std::fs::read_dir(steam_dir(b)).is_ok_and(|rd| {
+        rd.flatten()
+            .any(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case("steam.exe"))
+    })
 }
 
 /// Download SteamSetup.exe, install it silently, and add a Steam launcher.
@@ -21,16 +25,16 @@ pub fn install(s: &Settings, sys: &SystemInfo, b: &mut Bottle) -> Result<()> {
     let setup = paths::cache_dir().join("SteamSetup.exe");
     if !setup.exists() {
         std::fs::create_dir_all(paths::cache_dir())?;
-        let status = Command::new("curl")
-            .args(["-fL", "--retry", "3", "-o"])
-            .arg(&setup)
-            .arg(SETUP_URL)
-            .status()
-            .context("could not run curl")?;
-        if !status.success() {
-            let _ = std::fs::remove_file(&setup);
-            bail!("Downloading Steam failed. Check your internet connection.");
+        // Same curl as setup: timeout and the Mac's proxy. Download to a
+        // temporary name so an interrupted download is never reused.
+        let part = paths::cache_dir().join("SteamSetup.exe.part");
+        let mut cmd = crate::setup::curl();
+        cmd.args(["-fL", "--retry", "3", "--retry-delay", "2", "-o"]).arg(&part).arg(SETUP_URL);
+        if let Err(e) = crate::setup::run_curl(&mut cmd) {
+            let _ = std::fs::remove_file(&part);
+            return Err(e.context("downloading Steam"));
         }
+        std::fs::rename(&part, &setup)?;
     }
     wine::apply_settings(s, sys, b, false)?;
     let ctx = wine::context(s, sys, b)?;

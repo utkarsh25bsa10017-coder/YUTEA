@@ -61,10 +61,10 @@ impl YuteaApp {
         if action_button(ui, "✏ Rename…", "Change the bottle's name") {
             action = Some(BottleAction::Rename);
         }
-        if action_button(ui, "⧉ Duplicate", "Make an instant copy (uses no extra space until files change)") {
+        if action_button(ui, "🗐 Duplicate", "Make an instant copy (uses no extra space until files change)") {
             action = Some(BottleAction::Duplicate);
         }
-        if action_button(ui, "⤒ Export to Archive…", "Save the whole bottle as one .yuteabottle file") {
+        if action_button(ui, "📤 Export to Archive…", "Save the whole bottle as one .yuteabottle file") {
             action = Some(BottleAction::Export);
         }
         if action_button(ui, "🗑 Delete…", "Move the bottle and everything in it to the Trash") {

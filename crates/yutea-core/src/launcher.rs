@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::Child;
+use std::process::{Child, ExitStatus};
+use std::time::Duration;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
@@ -64,7 +65,43 @@ pub fn wine_args(bottle: &Bottle, command: &str, args: &[String]) -> (Vec<OsStri
     (out, workdir)
 }
 
+/// Steam's window is drawn by steamwebhelper (Chromium). Under Wine on macOS
+/// its GPU path (Direct3D 11 through D3DMetal/DXMT) crashes, and Steam then
+/// quits or runs with no window. These options make it draw in software.
+/// Unknown options are ignored by Steam, so older and newer clients are safe.
+pub const STEAM_UI_FLAGS: [&str; 5] = [
+    "-cef-disable-gpu",
+    "-cef-disable-gpu-compositing",
+    "-cef-disable-d3d11",
+    "-cef-disable-sandbox",
+    "-no-cef-sandbox",
+];
+
+/// Exit code Steam uses for "I updated myself, start me again".
+pub const STEAM_RESTART_CODE: i32 = 42;
+
+/// True if `command` is Steam's own steam.exe.
+pub fn is_steam(command: &str) -> bool {
+    let c = command.trim().trim_matches('"').to_lowercase();
+    c == "steam.exe" || c.ends_with("\\steam.exe") || c.ends_with("/steam.exe")
+}
+
+/// Arguments for a command, with Steam's window fixes added for steam.exe.
+fn final_args(command: &str, args: &[String]) -> Vec<String> {
+    if !is_steam(command) {
+        return args.to_vec();
+    }
+    let mut out: Vec<String> = STEAM_UI_FLAGS
+        .iter()
+        .filter(|f| !args.iter().any(|a| a.eq_ignore_ascii_case(f)))
+        .map(|f| f.to_string())
+        .collect();
+    out.extend(args.iter().cloned());
+    out
+}
+
 /// Start a command in a bottle (preparing drives, DLLs and registry first).
+/// Returns the process and its log file.
 pub fn spawn(
     s: &Settings,
     sys: &SystemInfo,
@@ -74,24 +111,107 @@ pub fn spawn(
     args: &[String],
     workdir: Option<&Path>,
     extra_env: &BTreeMap<String, String>,
-) -> Result<Child> {
+) -> Result<(Child, PathBuf)> {
     if command.trim().is_empty() {
         bail!("Nothing to run: the command is empty");
     }
     wine::apply_settings(s, sys, bottle, false)?;
     let mut ctx = wine::context(s, sys, bottle)?;
     ctx.env.extend(extra_env.iter().map(|(k, v)| (k.clone(), v.clone())));
-    let (wargs, default_dir) = wine_args(bottle, command, args);
+    let (wargs, default_dir) = wine_args(bottle, command, &final_args(command, args));
     let dir = workdir.map(Path::to_path_buf).or(default_dir);
     ctx.spawn(name, wargs, dir.as_deref())
 }
 
-pub fn spawn_launcher(s: &Settings, sys: &SystemInfo, bottle: &Bottle, l: &Launcher) -> Result<Child> {
+/// How a program run through [`run`] ended.
+pub struct Finished {
+    pub status: ExitStatus,
+    pub log: PathBuf,
+    /// Steam's process exited but Steam itself is still running (it handed the
+    /// request to an already running Steam, or restarted itself).
+    pub steam_running: bool,
+}
+
+impl Finished {
+    /// Short text for success, or an error with the end of the log.
+    pub fn summary(&self) -> Result<String> {
+        if self.steam_running {
+            return Ok("Steam is running. The first start can take a minute before its window appears.".into());
+        }
+        if self.status.success() {
+            return Ok("closed".into());
+        }
+        let code = match self.status.code() {
+            Some(c) => format!("exit code {c}"),
+            None => self.status.to_string(),
+        };
+        bail!(
+            "quit with {code}.\nLog: {}\n{}",
+            self.log.display(),
+            fsutil::tail_lines(&self.log, 25)
+        )
+    }
+}
+
+/// Is a steam.exe process running? (Wine programs show up under their .exe name.)
+fn steam_running() -> bool {
+    std::process::Command::new("pgrep")
+        .args(["-i", "-f", r"steam\.exe"])
+        .stdout(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+/// Run a command and wait for it. When Steam exits with
+/// [`STEAM_RESTART_CODE`] after updating itself, start it again.
+pub fn run(
+    s: &Settings,
+    sys: &SystemInfo,
+    bottle: &Bottle,
+    name: &str,
+    command: &str,
+    args: &[String],
+    workdir: Option<&Path>,
+    extra_env: &BTreeMap<String, String>,
+) -> Result<Finished> {
+    let steam = is_steam(command);
+    let mut restarts = 0;
+    loop {
+        let (mut child, log) = spawn(s, sys, bottle, name, command, args, workdir, extra_env)?;
+        let status = child.wait()?;
+        if steam && status.code() == Some(STEAM_RESTART_CODE) && restarts < 3 {
+            restarts += 1;
+            std::thread::sleep(Duration::from_secs(2));
+            continue;
+        }
+        // steam.exe often hands over to a restarted or already running Steam
+        // and exits (with 0 or an error code) while Steam keeps running.
+        let steam_running = steam && {
+            // Give a restarted Steam a moment to show up.
+            std::thread::sleep(Duration::from_secs(3));
+            steam_running()
+        };
+        return Ok(Finished { status, log, steam_running });
+    }
+}
+
+fn launcher_parts(bottle: &Bottle, l: &Launcher) -> (Vec<String>, Option<PathBuf>) {
     let args = fsutil::split_args(&l.args);
     let workdir = (!l.workdir.trim().is_empty())
         .then(|| drives::to_unix(bottle, l.workdir.trim()))
         .flatten();
+    (args, workdir)
+}
+
+pub fn spawn_launcher(s: &Settings, sys: &SystemInfo, bottle: &Bottle, l: &Launcher) -> Result<(Child, PathBuf)> {
+    let (args, workdir) = launcher_parts(bottle, l);
     spawn(s, sys, bottle, &l.name, &l.command, &args, workdir.as_deref(), &l.env)
+}
+
+/// Run a saved launcher and wait for it (restarting Steam after updates).
+pub fn run_launcher(s: &Settings, sys: &SystemInfo, bottle: &Bottle, l: &Launcher) -> Result<Finished> {
+    let (args, workdir) = launcher_parts(bottle, l);
+    run(s, sys, bottle, &l.name, &l.command, &args, workdir.as_deref(), &l.env)
 }
 
 /// Create `~/Applications/YUTEA Launchers/<name>.app` that starts the launcher
@@ -111,7 +231,7 @@ pub fn export_macos_app(bottle: &Bottle, l: &Launcher, cli: &Path) -> Result<Pat
     let script = format!(
         "#!/bin/sh\nexec {} launch --bottle {} --launcher {}\n",
         fsutil::shell_quote(&cli.to_string_lossy()),
-        fsutil::shell_quote(&bottle.config.name),
+        fsutil::shell_quote(&bottle.config.id),
         fsutil::shell_quote(&l.id),
     );
     // Use YUTEA's icon (from YUTEA.app/Contents/Resources) for the launcher app.
@@ -162,4 +282,28 @@ pub fn export_macos_app(bottle: &Bottle, l: &Launcher, cli: &Path) -> Result<Pat
 
 fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_steam() {
+        assert!(is_steam(r"C:\Program Files (x86)\Steam\steam.exe"));
+        assert!(is_steam(r"C:\Program Files (x86)\Steam\Steam.exe"));
+        assert!(is_steam("steam.exe"));
+        assert!(!is_steam(r"C:\Program Files (x86)\Steam\steamwebhelper.exe"));
+        assert!(!is_steam(r"C:\Games\GTA5.exe"));
+    }
+
+    #[test]
+    fn adds_steam_flags_once() {
+        let args = vec!["-applaunch".to_string(), "271590".to_string(), "-cef-disable-gpu".to_string()];
+        let out = final_args(r"C:\Program Files (x86)\Steam\steam.exe", &args);
+        assert_eq!(out.iter().filter(|a| *a == "-cef-disable-gpu").count(), 1);
+        assert!(out.ends_with(&args));
+        assert!(out.contains(&"-cef-disable-d3d11".to_string()));
+        assert_eq!(final_args("game.exe", &args), args);
+    }
 }
