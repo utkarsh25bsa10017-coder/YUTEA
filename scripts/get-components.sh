@@ -21,26 +21,21 @@ fetch() { # name, repo, regex
   tar -xf "$DEST/$1/archive" -C "$DEST/$1" && rm "$DEST/$1/archive"
 }
 
-echo "==> Wine (CrossOver's open-source Wine, built by Gcenx)"
-WINE_APP=""
-for d in "/Applications/Wine Crossover.app" "$HOME/Applications/Wine Crossover.app"; do
-  if [[ -d "$d" ]]; then WINE_APP="$d"; fi
-done
-if [[ -z "$WINE_APP" ]] && command -v brew >/dev/null \
-   && brew install --cask gcenx/wine/wine-crossover; then
-  WINE_APP="/Applications/Wine Crossover.app"
+echo "==> Wine"
+# Gcenx's Homebrew tap: "game-porting-toolkit" is Apple's game Wine (built on
+# CrossOver's Wine source) and needs macOS 14+. Ventura gets "wine-stable".
+MACOS_MAJOR="$(sw_vers -productVersion | cut -d. -f1)"
+if [[ "$MACOS_MAJOR" -ge 14 ]]; then
+  CASK="gcenx/wine/game-porting-toolkit"; WINE_APP="/Applications/Game Porting Toolkit.app"
+else
+  CASK="gcenx/wine/wine-stable"; WINE_APP="/Applications/Wine Stable.app"
 fi
-if [[ -z "$WINE_APP" || ! -d "$WINE_APP" ]]; then
-  echo "Homebrew install didn't work; downloading Wine Crossover from GitHub instead."
-  url="$(latest_asset Gcenx/winecx 'wine-crossover.*\.tar\.xz$')"
-  if [[ -z "$url" ]]; then
-    echo "Could not find it. Download 'Wine Crossover' manually from github.com/Gcenx/winecx/releases"
-  else
-    mkdir -p "$HOME/Applications"
-    curl -fL "$url" -o "$DEST/wine.tar.xz"
-    tar -xf "$DEST/wine.tar.xz" -C "$HOME/Applications" && rm "$DEST/wine.tar.xz"
-    WINE_APP="$HOME/Applications/Wine Crossover.app"
-  fi
+if [[ -d "$WINE_APP" ]]; then
+  echo "Already installed: $WINE_APP"
+elif ! command -v brew >/dev/null; then
+  echo "Homebrew is required for Wine: https://brew.sh  (then run this script again)"
+else
+  brew install --cask "$CASK" || echo "!! brew install $CASK failed (see above)"
 fi
 if [[ -d "$WINE_APP" ]]; then
   # Homebrew dropped --no-quarantine; clear the flag so macOS lets Wine run.

@@ -44,7 +44,7 @@ impl Component {
     pub fn how_to_get(self) -> &'static str {
         match self {
             Component::Wine => {
-                "Install CrossOver's open-source Wine build in Terminal:\n  brew install --cask gcenx/wine/wine-crossover\n  xattr -dr com.apple.quarantine \"/Applications/Wine Crossover.app\"\nthen press Auto-detect. Or press Choose folder… and pick the Wine .app."
+                "Install Wine in Terminal, then press Auto-detect:\n  macOS 14 or newer:  brew install --cask gcenx/wine/game-porting-toolkit\n  macOS 13 Ventura:   brew install --cask gcenx/wine/wine-stable\nOr press Choose folder… and pick the Wine .app."
             }
             Component::Gptk => {
                 "Download \"Game Porting Toolkit\" from developer.apple.com/games (free Apple ID), open the .dmg, then press Detect or import its 'redist' folder."
@@ -145,14 +145,14 @@ pub fn import(kind: Component, picked: &Path) -> Result<PathBuf> {
     Ok(dst)
 }
 
-/// Find an installed Wine build: any `Wine*.app` in /Applications or
-/// ~/Applications (Gcenx's Wine Crossover / Stable / Devel / Staging),
+/// Find an installed Wine build: `Game Porting Toolkit.app` or any `Wine*.app`
+/// in /Applications or ~/Applications (Gcenx's builds),
 /// YUTEA's own copy, or a `wine64`/`wine` command on the PATH (Homebrew).
 pub fn detect_wine() -> Option<PathBuf> {
     detect_wine_all().into_iter().next()
 }
 
-/// Every Wine runtime found, best first (Wine Crossover before others).
+/// Every Wine runtime found, best first (game-tuned builds before stock Wine).
 pub fn detect_wine_all() -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = Vec::new();
     let mut push = |p: PathBuf| {
@@ -169,13 +169,24 @@ pub fn detect_wine_all() -> Vec<PathBuf> {
             .map(|e| e.path())
             .filter(|p| {
                 p.extension().is_some_and(|e| e == "app")
-                    && p.file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|n| n.to_lowercase().starts_with("wine"))
+                    && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                        let n = n.to_lowercase();
+                        n.starts_with("wine") || n.starts_with("game porting toolkit")
+                    })
             })
             .collect();
-        // Prefer Wine Crossover (CrossOver's Wine, best for games).
-        bundles.sort_by_key(|p| !p.to_string_lossy().to_lowercase().contains("crossover"));
+        // Prefer the game-tuned builds: Apple's Game Porting Toolkit Wine,
+        // then Wine Crossover, then stock Wine.
+        bundles.sort_by_key(|p| {
+            let n = p.to_string_lossy().to_lowercase();
+            if n.contains("game porting toolkit") {
+                0
+            } else if n.contains("crossover") {
+                1
+            } else {
+                2
+            }
+        });
         for b in bundles {
             push(b.join("Contents/Resources/wine"));
         }

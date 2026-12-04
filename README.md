@@ -90,8 +90,9 @@ scripts/get-components.sh
 Already cloned it before? Run `cd ~/YUTEA && git pull` instead of the clone line.
 
 The script:
-- installs **Wine Crossover** (the open-source Wine that CrossOver is built on)
-  into Applications
+- installs **Wine** into Applications: *Game Porting Toolkit.app* on macOS 14+
+  (Apple's game-tuned Wine, built on CrossOver's open-source Wine), or
+  *Wine Stable.app* on Ventura
 - downloads **DXVK** and **DXMT** into `~/Downloads/YUTEA-components`
 
 It ends with **"Done. Now open YUTEA > Components"**.
@@ -228,7 +229,7 @@ Most problems show up in the bottle's **Logs** tab. Open the newest log first.
 |---|---|
 | `cargo: command not found` | Step 2 again, then `source "$HOME/.cargo/env"` |
 | Build stops with `error[E…]` | Copy the full output and report it |
-| "No Wine runtime is set up" | ⚙ Components → Wine runtime → Auto-detect. If not found, re-run `scripts/get-components.sh` |
+| "No Wine runtime is set up" / Wine not found | Install it: `brew install --cask gcenx/wine/game-porting-toolkit` (macOS 14+) or `brew install --cask gcenx/wine/wine-stable` (Ventura), then ⚙ Components → Wine runtime → Auto-detect |
 | D3DMetal is greyed out | The reason is shown in the list: needs Apple Silicon, macOS 14+, and the Game Porting Toolkit imported |
 | Wine says "bad CPU type" | Install Rosetta 2 (Step 2) |
 | Steam window is black or blank | Wait a minute on the first start. Otherwise **⏹ Kill All**, then launch Steam again |
