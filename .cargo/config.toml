@@ -1,0 +1,3 @@
+# Build binaries that run on macOS 13 Ventura and newer.
+[env]
+MACOSX_DEPLOYMENT_TARGET = "13.0"

@@ -1,0 +1,115 @@
+//! App-wide preferences, stored in `settings.toml`.
+
+use crate::{components, paths};
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum HudCorner {
+    #[default]
+    TopRight,
+    TopLeft,
+    BottomRight,
+    BottomLeft,
+}
+
+impl HudCorner {
+    pub const ALL: [HudCorner; 4] = [
+        HudCorner::TopRight,
+        HudCorner::TopLeft,
+        HudCorner::BottomRight,
+        HudCorner::BottomLeft,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            HudCorner::TopRight => "Top right",
+            HudCorner::TopLeft => "Top left",
+            HudCorner::BottomRight => "Bottom right",
+            HudCorner::BottomLeft => "Bottom left",
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Settings {
+    /// Wine runtime root: the folder holding `bin/wine` (or `bin/wine64`) and `lib/`.
+    pub wine_root: Option<PathBuf>,
+    /// Apple Game Porting Toolkit `redist` folder (holds `lib/external/D3DMetal.framework`).
+    pub gptk_dir: Option<PathBuf>,
+    /// DXVK for macOS (holds `x64/` and `x32/`).
+    pub dxvk_dir: Option<PathBuf>,
+    /// DXMT (holds `x86_64-windows/` and `x86_64-unix/`).
+    pub dxmt_dir: Option<PathBuf>,
+    /// Global shortcut for the HUD, e.g. `control+alt+KeyH`.
+    pub hud_hotkey: String,
+    pub hud_corner: HudCorner,
+    /// When on, the system overlay is shown and games launch with the Metal FPS HUD.
+    pub hud_enabled: bool,
+    /// Local Mac folder for game downloads, mapped as X: in new bottles.
+    pub library_dir: PathBuf,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            wine_root: None,
+            gptk_dir: None,
+            dxvk_dir: None,
+            dxmt_dir: None,
+            hud_hotkey: "control+alt+KeyH".into(),
+            hud_corner: HudCorner::TopRight,
+            hud_enabled: false,
+            library_dir: paths::default_library_dir(),
+        }
+    }
+}
+
+impl Settings {
+    /// Load settings, filling in anything we can detect automatically.
+    pub fn load() -> Self {
+        let mut s: Settings = std::fs::read_to_string(paths::settings_file())
+            .ok()
+            .and_then(|t| toml::from_str(&t).ok())
+            .unwrap_or_default();
+        if s.autodetect() {
+            let _ = s.save();
+        }
+        s
+    }
+
+    pub fn save(&self) -> Result<()> {
+        std::fs::create_dir_all(paths::data_dir())?;
+        let tmp = paths::settings_file().with_extension("toml.tmp");
+        std::fs::write(&tmp, toml::to_string_pretty(self)?)?;
+        std::fs::rename(tmp, paths::settings_file())?;
+        Ok(())
+    }
+
+    /// Fill in missing component paths. Returns true if anything changed.
+    pub fn autodetect(&mut self) -> bool {
+        let mut changed = false;
+        if self.wine_root.is_none() {
+            if let Some(p) = components::detect_wine() {
+                self.wine_root = Some(p);
+                changed = true;
+            }
+        }
+        for (slot, kind) in [
+            (&mut self.gptk_dir, components::Component::Gptk),
+            (&mut self.dxvk_dir, components::Component::Dxvk),
+            (&mut self.dxmt_dir, components::Component::Dxmt),
+        ] {
+            if slot.is_none() {
+                let imported = paths::components_dir().join(kind.dir_name());
+                if components::is_valid(kind, &imported) {
+                    *slot = Some(imported);
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+}

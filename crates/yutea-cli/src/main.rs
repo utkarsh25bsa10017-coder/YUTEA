@@ -1,0 +1,99 @@
+//! `yutea`: command-line companion to the YUTEA app. Mac launcher apps created
+//! with "Save Command as a Launcher" call `yutea launch`.
+
+use anyhow::{bail, Result};
+use clap::{Parser, Subcommand};
+use yutea_core::{bottle::Bottle, launcher, settings::Settings, system::SystemInfo, wine};
+
+#[derive(Parser)]
+#[command(name = "yutea", version, about = "Run Windows programs in YUTEA bottles")]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// List bottles and their launchers.
+    List,
+    /// Start a saved launcher and wait for it to exit.
+    Launch {
+        #[arg(long)]
+        bottle: String,
+        /// Launcher id or name.
+        #[arg(long)]
+        launcher: String,
+    },
+    /// Run a program in a bottle and wait for it to exit.
+    Run {
+        #[arg(long)]
+        bottle: String,
+        /// Windows path (C:\...), Mac path, or built-in program (winecfg, regedit...).
+        command: String,
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Stop every program running in a bottle.
+    Kill {
+        #[arg(long)]
+        bottle: String,
+    },
+    /// Print the environment Wine starts with for a bottle.
+    Env {
+        #[arg(long)]
+        bottle: String,
+    },
+    /// Turn the in-game FPS HUD on or off for future launches.
+    Hud {
+        #[arg(value_parser = ["on", "off"])]
+        state: String,
+    },
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    let settings = Settings::load();
+    let sys = SystemInfo::detect();
+    match cli.cmd {
+        Cmd::List => {
+            for b in Bottle::all() {
+                let backend = wine::effective_backend(&settings, &sys, &b);
+                println!("{}  [{} · {}]", b.config.name, b.config.windows_version.wine_id(), backend.label());
+                for l in &b.config.launchers {
+                    println!("    {}  (id {})  {} {}", l.name, l.id, l.command, l.args);
+                }
+            }
+        }
+        Cmd::Launch { bottle, launcher: key } => {
+            let b = Bottle::find(&bottle)?;
+            let Some(l) = b.launcher(&key).cloned() else {
+                bail!("bottle \"{}\" has no launcher \"{key}\"", b.config.name);
+            };
+            let status = launcher::spawn_launcher(&settings, &sys, &b, &l)?.wait()?;
+            std::process::exit(status.code().unwrap_or(0));
+        }
+        Cmd::Run { bottle, command, args } => {
+            let b = Bottle::find(&bottle)?;
+            let status = launcher::spawn(&settings, &sys, &b, "cli", &command, &args, None, &Default::default())?.wait()?;
+            std::process::exit(status.code().unwrap_or(0));
+        }
+        Cmd::Kill { bottle } => {
+            let b = Bottle::find(&bottle)?;
+            wine::context(&settings, &sys, &b)?.kill_all()?;
+        }
+        Cmd::Env { bottle } => {
+            let b = Bottle::find(&bottle)?;
+            let backend = wine::effective_backend(&settings, &sys, &b);
+            for (k, v) in wine::environment(&settings, &sys, &b, backend) {
+                println!("{k}={v}");
+            }
+        }
+        Cmd::Hud { state } => {
+            let mut s = settings;
+            s.hud_enabled = state == "on";
+            s.save()?;
+            println!("In-game FPS HUD {} for new launches.", if s.hud_enabled { "on" } else { "off" });
+        }
+    }
+    Ok(())
+}

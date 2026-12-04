@@ -1,0 +1,169 @@
+//! The pieces YUTEA runs on top of: Wine, D3DMetal (GPTK), DXVK and DXMT.
+//!
+//! YUTEA does not ship any of them. The user installs or downloads them and
+//! points YUTEA at them (or imports a copy into YUTEA's data folder).
+
+use crate::{fsutil, paths, settings::Settings};
+use anyhow::{bail, Result};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Component {
+    Wine,
+    Gptk,
+    Dxvk,
+    Dxmt,
+}
+
+impl Component {
+    pub const ALL: [Component; 4] = [
+        Component::Wine,
+        Component::Gptk,
+        Component::Dxvk,
+        Component::Dxmt,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Component::Wine => "Wine runtime",
+            Component::Gptk => "D3DMetal (Game Porting Toolkit)",
+            Component::Dxvk => "DXVK for macOS",
+            Component::Dxmt => "DXMT",
+        }
+    }
+
+    pub fn dir_name(self) -> &'static str {
+        match self {
+            Component::Wine => "wine",
+            Component::Gptk => "gptk",
+            Component::Dxvk => "dxvk",
+            Component::Dxmt => "dxmt",
+        }
+    }
+
+    pub fn how_to_get(self) -> &'static str {
+        match self {
+            Component::Wine => {
+                "Install CrossOver's open-source Wine build:\n  brew install --cask --no-quarantine gcenx/wine/wine-crossover\nthen press Auto-detect."
+            }
+            Component::Gptk => {
+                "Download \"Game Porting Toolkit\" from developer.apple.com/games (free Apple ID), open the .dmg, then press Detect or import its 'redist' folder."
+            }
+            Component::Dxvk => {
+                "Download a release from github.com/Gcenx/DXVK-macOS, extract it, and import the folder that contains x64/ and x32/."
+            }
+            Component::Dxmt => {
+                "Download a release from github.com/3Shain/dxmt, extract it, and import the folder that contains x86_64-windows/ and x86_64-unix/."
+            }
+        }
+    }
+
+    pub fn path(self, s: &Settings) -> Option<&PathBuf> {
+        match self {
+            Component::Wine => s.wine_root.as_ref(),
+            Component::Gptk => s.gptk_dir.as_ref(),
+            Component::Dxvk => s.dxvk_dir.as_ref(),
+            Component::Dxmt => s.dxmt_dir.as_ref(),
+        }
+    }
+
+    pub fn set_path(self, s: &mut Settings, p: Option<PathBuf>) {
+        match self {
+            Component::Wine => s.wine_root = p,
+            Component::Gptk => s.gptk_dir = p,
+            Component::Dxvk => s.dxvk_dir = p,
+            Component::Dxmt => s.dxmt_dir = p,
+        }
+    }
+}
+
+pub fn is_valid(kind: Component, dir: &Path) -> bool {
+    match kind {
+        Component::Wine => {
+            dir.join("bin/wine").exists() || dir.join("bin/wine64").exists()
+        }
+        Component::Gptk => {
+            dir.join("lib/external/D3DMetal.framework").exists()
+                || dir.join("lib/wine/x86_64-windows/d3d12.dll").exists()
+        }
+        Component::Dxvk => dir.join("x64").is_dir(),
+        Component::Dxmt => {
+            dir.join("x86_64-windows").is_dir()
+                && dir.join("x86_64-unix/winemetal.so").exists()
+        }
+    }
+}
+
+pub fn ok(kind: Component, s: &Settings) -> bool {
+    kind.path(s).is_some_and(|p| is_valid(kind, p))
+}
+
+/// Accept the folder the user picked, or the obvious sub-folder inside it
+/// (a mounted GPTK disk image, a Wine.app bundle, a release archive root...).
+pub fn normalize(kind: Component, picked: &Path) -> Option<PathBuf> {
+    let mut candidates = vec![picked.to_path_buf()];
+    match kind {
+        Component::Wine => {
+            candidates.push(picked.join("Contents/Resources/wine"));
+            candidates.push(picked.join("wine"));
+        }
+        Component::Gptk => candidates.push(picked.join("redist")),
+        Component::Dxvk | Component::Dxmt => {
+            if let Ok(rd) = std::fs::read_dir(picked) {
+                candidates.extend(rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()));
+            }
+        }
+    }
+    candidates.into_iter().find(|c| is_valid(kind, c))
+}
+
+/// Copy a component into YUTEA's own data folder so it keeps working after
+/// the download or disk image is removed.
+pub fn import(kind: Component, picked: &Path) -> Result<PathBuf> {
+    let Some(src) = normalize(kind, picked) else {
+        bail!(
+            "{} doesn't look like {}.\n{}",
+            picked.display(),
+            kind.label(),
+            kind.how_to_get()
+        );
+    };
+    let dst = paths::components_dir().join(kind.dir_name());
+    if dst.exists() {
+        std::fs::remove_dir_all(&dst)?;
+    }
+    fsutil::clone_tree(&src, &dst)?;
+    fsutil::strip_quarantine(&dst);
+    Ok(dst)
+}
+
+/// Find an installed Wine build (Gcenx's Wine Crossover / Wine Stable apps, Homebrew).
+pub fn detect_wine() -> Option<PathBuf> {
+    let home_apps = paths::home().join("Applications");
+    let mut roots = vec![];
+    for apps in [PathBuf::from("/Applications"), home_apps] {
+        for name in [
+            "Wine Crossover.app",
+            "Wine Staging.app",
+            "Wine Devel.app",
+            "Wine Stable.app",
+        ] {
+            roots.push(apps.join(name).join("Contents/Resources/wine"));
+        }
+    }
+    roots.push(paths::components_dir().join("wine"));
+    roots.into_iter().find(|r| is_valid(Component::Wine, r))
+}
+
+/// Find a mounted Game Porting Toolkit disk image.
+pub fn detect_gptk() -> Option<PathBuf> {
+    let vols = std::fs::read_dir("/Volumes").ok()?;
+    vols.flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("Evaluation environment for Windows games"))
+        })
+        .find_map(|p| normalize(Component::Gptk, &p))
+}

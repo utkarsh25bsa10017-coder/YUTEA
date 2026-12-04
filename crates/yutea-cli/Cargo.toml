@@ -1,0 +1,13 @@
+[package]
+name = "yutea-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "yutea"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+yutea-core.workspace = true
+clap = { version = "4", features = ["derive"] }

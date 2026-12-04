@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/yutea-core", "crates/yutea-app", "crates/yutea-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[workspace.dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+dirs = "5"
+yutea-core = { path = "crates/yutea-core" }
+
+[profile.release]
+lto = "thin"
+strip = true

@@ -1,0 +1,18 @@
+[package]
+name = "yutea-app"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "yutea-app"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+yutea-core.workspace = true
+eframe = "0.31"
+rfd = "0.15"
+sysinfo = "0.33"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+global-hotkey = "0.6"
