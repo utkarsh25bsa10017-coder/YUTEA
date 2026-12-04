@@ -130,11 +130,16 @@ pub struct Finished {
     /// Steam's process exited but Steam itself is still running (it handed the
     /// request to an already running Steam, or restarted itself).
     pub steam_running: bool,
+    /// The program was stopped with Kill All.
+    pub killed: bool,
 }
 
 impl Finished {
     /// Short text for success, or an error with the end of the log.
     pub fn summary(&self) -> Result<String> {
+        if self.killed {
+            return Ok("stopped (Kill All)".into());
+        }
         if self.steam_running {
             return Ok("Steam is running. The first start can take a minute before its window appears.".into());
         }
@@ -176,22 +181,24 @@ pub fn run(
 ) -> Result<Finished> {
     let steam = is_steam(command);
     let mut restarts = 0;
+    let started = std::time::Instant::now();
     loop {
         let (mut child, log) = spawn(s, sys, bottle, name, command, args, workdir, extra_env)?;
         let status = child.wait()?;
-        if steam && status.code() == Some(STEAM_RESTART_CODE) && restarts < 3 {
+        let killed = wine::killed_since(&bottle.dir, started);
+        if !killed && steam && status.code() == Some(STEAM_RESTART_CODE) && restarts < 3 {
             restarts += 1;
             std::thread::sleep(Duration::from_secs(2));
             continue;
         }
         // steam.exe often hands over to a restarted or already running Steam
         // and exits (with 0 or an error code) while Steam keeps running.
-        let steam_running = steam && {
+        let steam_running = !killed && steam && {
             // Give a restarted Steam a moment to show up.
             std::thread::sleep(Duration::from_secs(3));
             steam_running()
         };
-        return Ok(Finished { status, log, steam_running });
+        return Ok(Finished { status, log, steam_running, killed });
     }
 }
 

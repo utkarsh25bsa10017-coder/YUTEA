@@ -15,6 +15,20 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
+/// When Kill All last ran for each bottle, so programs it stopped are not
+/// reported as crashes.
+static KILLED_AT: std::sync::Mutex<BTreeMap<PathBuf, std::time::Instant>> =
+    std::sync::Mutex::new(BTreeMap::new());
+
+/// True if Kill All ran for this bottle after `since`.
+pub fn killed_since(prefix: &Path, since: std::time::Instant) -> bool {
+    KILLED_AT
+        .lock()
+        .ok()
+        .and_then(|m| m.get(prefix).copied())
+        .is_some_and(|t| t >= since)
+}
+
 pub struct WineCtx {
     pub runtime: Runtime,
     pub prefix: PathBuf,
@@ -169,6 +183,9 @@ impl WineCtx {
 
     /// Stop every program running in this bottle.
     pub fn kill_all(&self) -> Result<()> {
+        if let Ok(mut m) = KILLED_AT.lock() {
+            m.insert(self.prefix.clone(), std::time::Instant::now());
+        }
         let _ = self.wineserver(&["-k"]).status()?;
         Ok(())
     }

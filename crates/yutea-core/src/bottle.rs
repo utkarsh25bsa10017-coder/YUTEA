@@ -335,6 +335,9 @@ impl Bottle {
         if new_name.is_empty() {
             bail!("Name can't be empty");
         }
+        if Bottle::find(new_name).is_ok_and(|other| other.dir != self.dir) {
+            bail!("A bottle named \"{new_name}\" already exists. Pick another name.");
+        }
         let parent = self.dir.parent().context("bottle has no parent folder")?.to_path_buf();
         let new_dir = fsutil::unique_dir(&parent, &fsutil::sanitize_name(new_name));
         std::fs::rename(&self.dir, &new_dir)?;
@@ -344,7 +347,12 @@ impl Bottle {
     }
 
     pub fn duplicate(&self) -> Result<Bottle> {
-        let name = format!("{} copy", self.config.name);
+        // "Games copy", then "Games copy 2", ... whichever name is free.
+        let base = format!("{} copy", self.config.name);
+        let name = std::iter::once(base.clone())
+            .chain((2..).map(|n| format!("{base} {n}")))
+            .find(|n| Bottle::find(n).is_err())
+            .expect("infinite iterator");
         let dir = fsutil::unique_dir(&paths::bottles_dir(), &fsutil::sanitize_name(&name));
         fsutil::clone_tree(&self.dir, &dir)?;
         let mut copy = Bottle::load(&dir)?;
