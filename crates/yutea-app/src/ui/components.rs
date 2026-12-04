@@ -21,6 +21,7 @@ impl YuteaApp {
         let mut notes: Vec<(bool, String)> = Vec::new();
         let mut settings_changed = false;
         let mut new_hotkey: Option<String> = None;
+        let mut auto_setup = false;
 
         egui::Window::new("Components & Preferences")
             .open(&mut open)
@@ -28,6 +29,20 @@ impl YuteaApp {
             .default_height(560.0)
             .vscroll(true)
             .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if self.setting_up {
+                        ui.spinner();
+                        ui.label("Setting up automatically…");
+                    } else if ui
+                        .button("⟳ Set up everything automatically")
+                        .on_hover_text("Finds or downloads Wine, DXVK and DXMT, and imports D3DMetal from a Game Porting Toolkit .dmg in Downloads")
+                        .clicked()
+                    {
+                        auto_setup = true;
+                    }
+                });
+                hint(ui, "YUTEA does this by itself when it opens. You only need the buttons below to use your own copies.");
+
                 section(ui, "This Mac");
                 ui.label(self.sys.summary());
                 if !self.sys.rosetta_installed {
@@ -158,6 +173,9 @@ impl YuteaApp {
                 hint(ui, "Used for new bottles. Existing bottles: change X: on their Drives page.");
             });
 
+        if auto_setup {
+            self.start_auto_setup(ctx);
+        }
         if settings_changed {
             self.save_settings();
             if let Err(e) = runtime::reset_variants() {

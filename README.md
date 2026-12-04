@@ -77,63 +77,52 @@ source "$HOME/.cargo/env"
 ```
 Check it worked: `cargo --version` should print a version number.
 
-You also need **Homebrew** (https://brew.sh). Check with `brew --version`. If it's
-missing, install it with the command on brew.sh.
 
-### Step 3 — Download YUTEA and its components
+### Step 3 — Download and build YUTEA
 
 ```bash
 cd ~
 git clone https://github.com/utkarsh25bsa10017-coder/YUTEA.git
 cd YUTEA
-scripts/get-components.sh
-```
-Already cloned it before? Run `cd ~/YUTEA && git pull` instead of the clone line.
-
-The script:
-- installs **Wine** into Applications: *Game Porting Toolkit.app* on macOS 14+
-  (Apple's game-tuned Wine, built on CrossOver's open-source Wine), or
-  *Wine Stable.app* on Ventura
-- downloads **DXVK** and **DXMT** into `~/Downloads/YUTEA-components`
-
-It ends with **"Done. Now open YUTEA > Components"**.
-
-### Step 4 — Get D3DMetal (Apple Silicon + macOS 14+ only)
-
-1. Go to https://developer.apple.com/games/ and sign in with your Apple ID (free).
-2. Download **Game Porting Toolkit** (a `.dmg` file).
-3. Double-click the `.dmg` so it opens in Finder. **Leave it open** until Step 6.
-
-### Step 5 — Build and install the app
-
-```bash
-cd ~/YUTEA
 scripts/bundle-macos.sh
 cp -R dist/YUTEA.app /Applications/
 ```
-The first build takes a few minutes. It ends with **"Built dist/YUTEA.app"**.
-If it stops with `error[...]` lines, copy the whole output into an issue or chat
-so it can be fixed.
+Already cloned it before? Run `cd ~/YUTEA && git pull && scripts/update.sh` instead.
+
+The first build takes a few minutes and ends with **"Built dist/YUTEA.app"**.
+If it stops with `error[...]` lines, copy the whole output and report it.
+
+### Step 4 — Download Apple's Game Porting Toolkit (Apple Silicon + macOS 14+ only)
+
+This adds **D3DMetal**, which DirectX 12 games (GTA V Enhanced, RDR2) need. Apple
+only offers it after you sign in, so this is the one download YUTEA can't do for you.
+
+1. Go to https://developer.apple.com/games/ and sign in with your Apple ID (free).
+2. Download **Game Porting Toolkit**. Leave the `.dmg` file in your **Downloads**
+   folder. You don't have to open it.
+
+Skip this step on Ventura or an Intel Mac.
+
+### Step 5 — Open YUTEA (setup is automatic)
 
 Open **YUTEA** from Applications. If macOS says it can't be opened: System
 Settings → **Privacy & Security** → scroll down → **Open Anyway**.
 
-### Step 6 — Connect the components
+On first launch YUTEA sets itself up. The status bar shows what it's doing:
+- installs **Rosetta 2** if needed (macOS may ask for your password)
+- finds Wine, or downloads it (*Game Porting Toolkit Wine* on macOS 14+, *Wine
+  Stable* on Ventura, about 250 MB)
+- downloads **DXVK** and **DXMT**
+- imports **D3DMetal** from the Game Porting Toolkit `.dmg` in Downloads
+- creates the `~/YUTEA` game folder and saves the preferences
 
-YUTEA opens the **⚙ Components** window on first launch (it's also in the
-top-right of the toolbar).
+Wait for **✔ Setting up YUTEA: all components ready**. To see each step, click
+**History** in the bottom-right.
 
-| Component | What to click | Should show |
-|---|---|---|
-| Wine runtime | **Auto-detect** | ✔ Ready |
-| D3DMetal (Game Porting Toolkit) | **Auto-detect** (with the `.dmg` still open) | ✔ Ready |
-| DXVK for macOS | **Import a copy…** → pick `Downloads/YUTEA-components/dxvk` | ✔ Ready |
-| DXMT | **Import a copy…** → pick `Downloads/YUTEA-components/dxmt` | ✔ Ready |
+Downloaded the Game Porting Toolkit later? Quit and reopen YUTEA, or click
+**⚙ Components → ⟳ Set up everything automatically**.
 
-On Ventura or an Intel Mac, D3DMetal and DXMT can't be used. Just set up Wine and
-DXVK. Once D3DMetal shows ✔ Ready you can eject the `.dmg`.
-
-### Step 7 — Create a bottle for the game
+### Step 6 — Create a bottle for the game
 
 A **bottle** is a separate Windows install just for your games.
 
@@ -152,7 +141,7 @@ The status bar at the bottom shows *"Setting up Windows in Rockstar"*. Wait unti
 it shows **✔ … ready** (usually 1–3 minutes). The dot next to the bottle name
 turns solid (●).
 
-### Step 8 — Install Steam
+### Step 7 — Install Steam
 
 1. Select the bottle, then **⬇ Install Software → Steam**.
 2. Wait for **✔ Installing Steam … installed** in the status bar (a few minutes).
@@ -160,7 +149,7 @@ turns solid (●).
 4. Steam updates itself the first time (this can take a while), then shows the
    sign-in window. Sign in with your Steam account.
 
-### Step 9 — Make Steam download to your Mac's YUTEA folder
+### Step 8 — Make Steam download to your Mac's YUTEA folder
 
 Every bottle has two drives Steam can install to:
 - **C:** inside the bottle
@@ -179,13 +168,13 @@ Want a different Mac folder, e.g. an external SSD? **Drives** tab → **Browse�
 to X: → pick the folder → **Check access to all drives**. If macOS refuses,
 press **Open Full Disk Access settings** and allow YUTEA.
 
-### Step 10 — Install the game
+### Step 9 — Install the game
 
 1. In Steam: **Library** → your game → **Install**.
 2. In the install window, choose **X:** as the location.
 3. Wait for the download to finish. It's over 100 GB, so it can take hours.
 
-### Step 11 — Play
+### Step 10 — Play
 
 1. In YUTEA, go to **Launchers** and press **▶ Launch** on the game card
    (**GTA V**, **GTA V Enhanced** or **Red Dead Redemption 2**). The card starts
@@ -194,14 +183,14 @@ press **Open Full Disk Access settings** and allow YUTEA.
    sign in with a Rockstar account (free). After that the game starts.
 3. Set the graphics options below, then restart the game once.
 
-### Step 12 — Performance HUD (optional)
+### Step 11 — Performance HUD (optional)
 
 - Press **⌃⌥H** (Control + Option + H), or click **📊 HUD** in the toolbar.
 - A small overlay appears in the corner with CPU, GPU, RAM and the running game.
 - Games **launched while the HUD is on** also show Apple's FPS counter inside the game.
 - Change the shortcut or corner in **⚙ Components → Performance HUD**.
 
-### Step 13 — Put the game in your Dock (optional)
+### Step 12 — Put the game in your Dock (optional)
 
 On the game card, click **⋯ → Create Mac app in ~/Applications**. Open
 `~/Applications/YUTEA Launchers` in Finder and drag the app to your Dock. Clicking
@@ -242,7 +231,7 @@ Most problems show up in the bottle's **Logs** tab. Open the newest log first.
 |---|---|
 | `cargo: command not found` | Step 2 again, then `source "$HOME/.cargo/env"` |
 | Build stops with `error[E…]` | Copy the full output and report it |
-| "No Wine runtime is set up" / Wine not found | Install it: `brew install --cask gcenx/wine/game-porting-toolkit` (macOS 14+) or `brew install --cask gcenx/wine/wine-stable` (Ventura), then ⚙ Components → Wine runtime → Auto-detect |
+| Setup failed / Wine not found | Check your internet connection, then **⚙ Components → ⟳ Set up everything automatically**. Details are in **History**. Manual alternative: `brew install --cask gcenx/wine/game-porting-toolkit` (macOS 14+) or `brew install --cask gcenx/wine/wine-stable` (Ventura), then Wine runtime → Auto-detect |
 | D3DMetal is greyed out | The reason is shown in the list: needs Apple Silicon, macOS 14+, and the Game Porting Toolkit imported |
 | Wine says "bad CPU type" | Install Rosetta 2 (Step 2) |
 | Steam window is black or blank | Wait a minute on the first start. Otherwise **⏹ Kill All**, then launch Steam again |

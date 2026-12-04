@@ -91,6 +91,14 @@ impl Settings {
     /// Fill in missing component paths. Returns true if anything changed.
     pub fn autodetect(&mut self) -> bool {
         let mut changed = false;
+        if self
+            .wine_root
+            .as_ref()
+            .is_some_and(|p| !components::is_valid(components::Component::Wine, p))
+        {
+            self.wine_root = None;
+            changed = true;
+        }
         if self.wine_root.is_none() {
             if let Some(p) = components::detect_wine() {
                 self.wine_root = Some(p);
@@ -102,6 +110,10 @@ impl Settings {
             (&mut self.dxvk_dir, components::Component::Dxvk),
             (&mut self.dxmt_dir, components::Component::Dxmt),
         ] {
+            if slot.as_ref().is_some_and(|p| !components::is_valid(kind, p)) {
+                *slot = None;
+                changed = true;
+            }
             if slot.is_none() {
                 let imported = paths::components_dir().join(kind.dir_name());
                 if components::is_valid(kind, &imported) {

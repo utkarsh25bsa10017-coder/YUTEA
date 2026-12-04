@@ -14,6 +14,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Find or download Wine, DXVK, DXMT and D3DMetal automatically.
+    Setup,
     /// List bottles and their launchers.
     List,
     /// Start a saved launcher and wait for it to exit.
@@ -55,6 +57,21 @@ fn main() -> Result<()> {
     let settings = Settings::load();
     let sys = SystemInfo::detect();
     match cli.cmd {
+        Cmd::Setup => {
+            let mut s = settings;
+            let steps = yutea_core::setup::run(&mut s, &sys, &mut |m: &str| println!("==> {m}"));
+            if steps.is_empty() {
+                println!("Everything is already set up.");
+            }
+            for step in steps {
+                let mark = match step.outcome {
+                    yutea_core::setup::Outcome::Done => "✔",
+                    yutea_core::setup::Outcome::Info => "ℹ",
+                    yutea_core::setup::Outcome::Failed => "✖",
+                };
+                println!("{mark} {}", step.message);
+            }
+        }
         Cmd::List => {
             for b in Bottle::all() {
                 let backend = wine::effective_backend(&settings, &sys, &b);

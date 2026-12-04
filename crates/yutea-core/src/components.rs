@@ -162,7 +162,11 @@ pub fn detect_wine_all() -> Vec<PathBuf> {
     };
 
     push(paths::components_dir().join("wine"));
-    for apps in [PathBuf::from("/Applications"), paths::home().join("Applications")] {
+    for apps in [
+        PathBuf::from("/Applications"),
+        paths::home().join("Applications"),
+        paths::components_dir().join("apps"),
+    ] {
         let Ok(rd) = std::fs::read_dir(&apps) else { continue };
         let mut bundles: Vec<PathBuf> = rd
             .flatten()

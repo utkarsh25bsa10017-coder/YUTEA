@@ -7,7 +7,7 @@ use crate::ui::dialogs::{NewBottleForm, RunCommandForm};
 use eframe::egui::{self, Align, Color32, Layout, RichText};
 use std::path::PathBuf;
 use yutea_core::{
-    archive, bottle::Bottle, fsutil, launcher::Launcher, settings::Settings, steam,
+    archive, bottle::Bottle, fsutil, launcher::Launcher, settings::Settings, setup, steam,
     system::SystemInfo, wine,
 };
 
@@ -81,6 +81,8 @@ pub struct YuteaApp {
     pub(crate) hotkey: Option<HudHotkey>,
     pub(crate) hotkey_status: String,
     pub(crate) ui: UiState,
+    /// Automatic component setup is running.
+    pub(crate) setting_up: bool,
 }
 
 impl YuteaApp {
@@ -104,10 +106,10 @@ impl YuteaApp {
         hud.set_visible(settings.hud_enabled);
         let ui = UiState {
             hotkey_text: settings.hud_hotkey.clone(),
-            components_open: settings.wine_root.is_none(),
             ..Default::default()
         };
-        Self {
+        let needs_setup = setup::needed(&settings, &sys);
+        let mut app = Self {
             settings,
             sys,
             bottles,
@@ -118,7 +120,43 @@ impl YuteaApp {
             hotkey,
             hotkey_status,
             ui,
+            setting_up: false,
+        };
+        if needs_setup {
+            app.start_auto_setup(ctx);
         }
+        app
+    }
+
+    /// Download / find / import every missing component in the background.
+    pub(crate) fn start_auto_setup(&mut self, ctx: &egui::Context) {
+        if self.setting_up {
+            return;
+        }
+        self.setting_up = true;
+        let sys = self.sys.clone();
+        self.tasks.spawn_progress(ctx, "Setting up YUTEA", move |progress| {
+            let mut settings = Settings::load();
+            let steps = setup::run(&mut settings, &sys, &mut |m: &str| progress.set(&format!("Setting up: {m}…")));
+            let failed = steps.iter().filter(|s| s.outcome == setup::Outcome::Failed).count();
+            let mut done = Done::msg(if steps.is_empty() {
+                "everything was already set up".to_string()
+            } else if failed == 0 {
+                "all components ready".to_string()
+            } else {
+                format!("{failed} step(s) failed, see History")
+            });
+            done.reload_settings = true;
+            done.notes = steps
+                .into_iter()
+                .map(|s| match s.outcome {
+                    setup::Outcome::Done => (true, format!("✔ {}", s.message)),
+                    setup::Outcome::Info => (true, format!("ℹ {}", s.message)),
+                    setup::Outcome::Failed => (false, format!("✖ {}", s.message)),
+                })
+                .collect();
+            Ok(done)
+        });
     }
 
     pub(crate) fn sel(&self) -> Option<usize> {
@@ -322,10 +360,9 @@ impl YuteaApp {
     fn status_bar(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
             ui.horizontal(|ui| {
-                if !self.tasks.running.is_empty() {
+                if self.tasks.is_busy() {
                     ui.spinner();
-                    let names: Vec<&str> = self.tasks.running.values().map(String::as_str).collect();
-                    ui.label(names.join(" · "));
+                    ui.label(self.tasks.running_labels().join(" · "));
                 } else if let Some((ok, msg)) = self.tasks.log.front() {
                     let first = msg.lines().next().unwrap_or_default();
                     ui.colored_label(if *ok { ACCENT } else { BAD }, first)
@@ -488,10 +525,17 @@ impl YuteaApp {
             ui.label("Run Windows games and apps on your Mac.");
             ui.add_space(20.0);
             let wine_ok = yutea_core::components::ok(yutea_core::components::Component::Wine, &self.settings);
-            if !wine_ok {
-                ui.colored_label(WARN, "Step 1: set up a Wine runtime in Components.");
-                if ui.button("⚙ Open Components").clicked() {
-                    self.ui.components_open = true;
+            if self.setting_up {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("YUTEA is downloading and setting up Wine and the graphics components. This takes a few minutes the first time.");
+                });
+                ui.add_space(10.0);
+            } else if !wine_ok {
+                ui.colored_label(WARN, "Wine isn't set up yet.");
+                if ui.button("⟳ Set up automatically").clicked() {
+                    let ctx = ui.ctx().clone();
+                    self.start_auto_setup(&ctx);
                 }
                 ui.add_space(10.0);
             }
@@ -539,9 +583,17 @@ impl eframe::App for YuteaApp {
         let finished = self.tasks.poll();
         if !finished.is_empty() {
             self.reload_bottles();
-            if let Some(dir) = finished.into_iter().flatten().last() {
-                self.selected = Some(dir);
-                self.ui.toml_buffer = None;
+            for done in finished {
+                if let Some(dir) = done.select {
+                    self.selected = Some(dir);
+                    self.ui.toml_buffer = None;
+                }
+                if done.reload_settings {
+                    let hud_on = self.settings.hud_enabled;
+                    self.settings = Settings::load();
+                    self.settings.hud_enabled = hud_on;
+                    self.setting_up = false;
+                }
             }
         }
         if self.hotkey.as_ref().is_some_and(|h| h.pressed()) {
@@ -559,7 +611,7 @@ impl eframe::App for YuteaApp {
         self.dialogs(ctx);
         self.hud.show(ctx, &self.settings);
 
-        if !self.tasks.running.is_empty() {
+        if self.tasks.is_busy() {
             ctx.request_repaint_after(std::time::Duration::from_millis(500));
         }
     }

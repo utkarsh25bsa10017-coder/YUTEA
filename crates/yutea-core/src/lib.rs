@@ -16,6 +16,7 @@ pub mod profiles;
 pub mod registry;
 pub mod runtime;
 pub mod settings;
+pub mod setup;
 pub mod steam;
 pub mod system;
 pub mod wine;
