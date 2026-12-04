@@ -59,16 +59,13 @@ pub fn for_backend(s: &Settings, backend: Backend) -> Result<Runtime> {
         Backend::Dxmt => {
             let dxmt = s.dxmt_dir.clone().ok_or_else(|| anyhow!("DXMT is not set up"))?;
             variant(&base, "dxmt", &dxmt, |dst, src| {
+                // DXMT replaces Wine's own d3d10/d3d11/dxgi, so its files go
+                // into this private Wine copy's lib/wine folders.
                 let lib = dst.join("lib/wine");
-                for (from, to) in [
-                    ("x86_64-unix/winemetal.so", "x86_64-unix"),
-                    ("x86_64-windows/winemetal.dll", "x86_64-windows"),
-                    ("i386-windows/winemetal.dll", "i386-windows"),
-                ] {
-                    let f = src.join(from);
-                    if f.exists() {
-                        std::fs::create_dir_all(lib.join(to))?;
-                        std::fs::copy(&f, lib.join(to).join(f.file_name().unwrap()))?;
+                for arch in ["x86_64-unix", "x86_64-windows", "i386-unix", "i386-windows"] {
+                    let from = src.join(arch);
+                    if from.is_dir() {
+                        fsutil::merge_tree(&from, &lib.join(arch))?;
                     }
                 }
                 Ok(())

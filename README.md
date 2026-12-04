@@ -48,6 +48,16 @@ GTA V Legacy (DirectX 11) also runs on Ventura and Intel Macs through DXVK.
 
 ## Build
 
+Install the build tools once:
+
+```bash
+xcode-select --install                                        # Apple's compiler tools
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y   # Rust
+source "$HOME/.cargo/env"
+```
+
+Then:
+
 ```bash
 git clone https://github.com/utkarsh25bsa10017-coder/YUTEA.git
 cd YUTEA

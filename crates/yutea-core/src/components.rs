@@ -50,7 +50,7 @@ impl Component {
                 "Download \"Game Porting Toolkit\" from developer.apple.com/games (free Apple ID), open the .dmg, then press Detect or import its 'redist' folder."
             }
             Component::Dxvk => {
-                "Download a release from github.com/Gcenx/DXVK-macOS, extract it, and import the folder that contains x64/ and x32/."
+                "Download a release from github.com/Gcenx/DXVK-macOS (the file WITHOUT \"builtin\" in its name), extract it, and import the folder that contains x64/ and x32/."
             }
             Component::Dxmt => {
                 "Download a release from github.com/3Shain/dxmt, extract it, and import the folder that contains x86_64-windows/ and x86_64-unix/."
@@ -108,11 +108,19 @@ pub fn normalize(kind: Component, picked: &Path) -> Option<PathBuf> {
             candidates.push(picked.join("wine"));
         }
         Component::Gptk => candidates.push(picked.join("redist")),
-        Component::Dxvk | Component::Dxmt => {
-            if let Ok(rd) = std::fs::read_dir(picked) {
-                candidates.extend(rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()));
+        Component::Dxvk | Component::Dxmt => {}
+    }
+    // Also look inside sub-folders (extracted archives often add one or two levels).
+    let mut level = vec![picked.to_path_buf()];
+    for _ in 0..3 {
+        let mut next = Vec::new();
+        for dir in &level {
+            if let Ok(rd) = std::fs::read_dir(dir) {
+                next.extend(rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()));
             }
         }
+        candidates.extend(next.iter().cloned());
+        level = next;
     }
     candidates.into_iter().find(|c| is_valid(kind, c))
 }

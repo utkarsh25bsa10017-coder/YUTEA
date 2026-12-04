@@ -5,6 +5,20 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+if ! xcode-select -p >/dev/null 2>&1; then
+  echo "Xcode Command Line Tools are missing. Run:  xcode-select --install"
+  exit 1
+fi
+if ! command -v cargo >/dev/null && [[ -f "$HOME/.cargo/env" ]]; then
+  source "$HOME/.cargo/env"
+fi
+if ! command -v cargo >/dev/null; then
+  echo "Rust is not installed. Install it, then run this script again:"
+  echo "  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y"
+  echo "  source \"\$HOME/.cargo/env\""
+  exit 1
+fi
+
 export MACOSX_DEPLOYMENT_TARGET=13.0
 BINS=(yutea-app yutea)
 

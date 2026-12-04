@@ -104,7 +104,6 @@ impl Backend {
     pub fn native_dlls(self) -> &'static [&'static str] {
         match self {
             Backend::Dxvk => &MANAGED_DLLS,
-            Backend::Dxmt => &["d3d10core", "d3d11", "dxgi"],
             _ => &[],
         }
     }
@@ -129,7 +128,6 @@ pub fn prepare_prefix(bottle: &Bottle, s: &Settings, backend: Backend) -> Result
     let marker = state.join("graphics-dlls");
     let source = match backend {
         Backend::Dxvk => s.dxvk_dir.clone(),
-        Backend::Dxmt => s.dxmt_dir.clone(),
         _ => None,
     };
     let want = match &source {
@@ -141,10 +139,7 @@ pub fn prepare_prefix(bottle: &Bottle, s: &Settings, backend: Backend) -> Result
     }
     restore_backups(bottle)?;
     if let Some(src) = source {
-        let (x64, x32) = match backend {
-            Backend::Dxvk => (src.join("x64"), src.join("x32")),
-            _ => (src.join("x86_64-windows"), src.join("i386-windows")),
-        };
+        let (x64, x32) = (src.join("x64"), src.join("x32"));
         let win = bottle.drive_c().join("windows");
         install_dlls(bottle, backend, &x64, &win.join("system32"), "system32")?;
         install_dlls(bottle, backend, &x32, &win.join("syswow64"), "syswow64")?;
