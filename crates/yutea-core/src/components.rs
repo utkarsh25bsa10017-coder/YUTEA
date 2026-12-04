@@ -44,7 +44,7 @@ impl Component {
     pub fn how_to_get(self) -> &'static str {
         match self {
             Component::Wine => {
-                "Install CrossOver's open-source Wine build:\n  brew install --cask --no-quarantine gcenx/wine/wine-crossover\nthen press Auto-detect."
+                "Install CrossOver's open-source Wine build in Terminal:\n  brew install --cask gcenx/wine/wine-crossover\n  xattr -dr com.apple.quarantine \"/Applications/Wine Crossover.app\"\nthen press Auto-detect. Or press Choose folder… and pick the Wine .app."
             }
             Component::Gptk => {
                 "Download \"Game Porting Toolkit\" from developer.apple.com/games (free Apple ID), open the .dmg, then press Detect or import its 'redist' folder."
@@ -145,22 +145,60 @@ pub fn import(kind: Component, picked: &Path) -> Result<PathBuf> {
     Ok(dst)
 }
 
-/// Find an installed Wine build (Gcenx's Wine Crossover / Wine Stable apps, Homebrew).
+/// Find an installed Wine build: any `Wine*.app` in /Applications or
+/// ~/Applications (Gcenx's Wine Crossover / Stable / Devel / Staging),
+/// YUTEA's own copy, or a `wine64`/`wine` command on the PATH (Homebrew).
 pub fn detect_wine() -> Option<PathBuf> {
-    let home_apps = paths::home().join("Applications");
-    let mut roots = vec![];
-    for apps in [PathBuf::from("/Applications"), home_apps] {
-        for name in [
-            "Wine Crossover.app",
-            "Wine Staging.app",
-            "Wine Devel.app",
-            "Wine Stable.app",
-        ] {
-            roots.push(apps.join(name).join("Contents/Resources/wine"));
+    detect_wine_all().into_iter().next()
+}
+
+/// Every Wine runtime found, best first (Wine Crossover before others).
+pub fn detect_wine_all() -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    let mut push = |p: PathBuf| {
+        if is_valid(Component::Wine, &p) && !found.contains(&p) {
+            found.push(p);
+        }
+    };
+
+    push(paths::components_dir().join("wine"));
+    for apps in [PathBuf::from("/Applications"), paths::home().join("Applications")] {
+        let Ok(rd) = std::fs::read_dir(&apps) else { continue };
+        let mut bundles: Vec<PathBuf> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.extension().is_some_and(|e| e == "app")
+                    && p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.to_lowercase().starts_with("wine"))
+            })
+            .collect();
+        // Prefer Wine Crossover (CrossOver's Wine, best for games).
+        bundles.sort_by_key(|p| !p.to_string_lossy().to_lowercase().contains("crossover"));
+        for b in bundles {
+            push(b.join("Contents/Resources/wine"));
         }
     }
-    roots.push(paths::components_dir().join("wine"));
-    roots.into_iter().find(|r| is_valid(Component::Wine, r))
+
+    // Homebrew and other installs that put `wine64`/`wine` on the PATH.
+    let mut dirs: Vec<PathBuf> = vec![
+        PathBuf::from("/opt/homebrew/bin"),
+        PathBuf::from("/usr/local/bin"),
+    ];
+    if let Some(path) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&path));
+    }
+    for dir in dirs {
+        for exe in ["wine64", "wine"] {
+            let Ok(real) = std::fs::canonicalize(dir.join(exe)) else { continue };
+            // .../<root>/bin/wine64 -> <root>
+            if let Some(root) = real.parent().and_then(|bin| bin.parent()) {
+                push(root.to_path_buf());
+            }
+        }
+    }
+    found
 }
 
 /// Find a mounted Game Porting Toolkit disk image.

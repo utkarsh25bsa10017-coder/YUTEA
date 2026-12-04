@@ -66,6 +66,7 @@ impl YuteaApp {
                             if let Some(picked) = rfd::FileDialog::new().pick_folder() {
                                 match components::normalize(kind, &picked) {
                                     Some(p) => {
+                                        yutea_core::fsutil::strip_quarantine(&p);
                                         kind.set_path(&mut self.settings, Some(p));
                                         settings_changed = true;
                                     }
@@ -102,10 +103,12 @@ impl YuteaApp {
                                         Err(e) => notes.push((false, format!("✖ {e:#}"))),
                                     },
                                     Some(found) => {
+                                        // Lets macOS run Wine installed without --no-quarantine.
+                                        yutea_core::fsutil::strip_quarantine(&found);
                                         kind.set_path(&mut self.settings, Some(found));
                                         settings_changed = true;
                                     }
-                                    None => notes.push((false, format!("✖ {} not found", kind.label()))),
+                                    None => notes.push((false, format!("✖ {} not found. {}", kind.label(), kind.how_to_get()))),
                                 }
                             }
                         }
