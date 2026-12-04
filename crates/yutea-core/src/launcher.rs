@@ -114,6 +114,20 @@ pub fn export_macos_app(bottle: &Bottle, l: &Launcher, cli: &Path) -> Result<Pat
         fsutil::shell_quote(&bottle.config.name),
         fsutil::shell_quote(&l.id),
     );
+    // Use YUTEA's icon (from YUTEA.app/Contents/Resources) for the launcher app.
+    let icon = cli
+        .parent()
+        .and_then(|d| d.parent())
+        .map(|contents| contents.join("Resources/AppIcon.icns"))
+        .filter(|p| p.exists());
+    let icon_key = if let Some(icon) = &icon {
+        let res = app.join("Contents/Resources");
+        std::fs::create_dir_all(&res)?;
+        std::fs::copy(icon, res.join("AppIcon.icns"))?;
+        "\n  <key>CFBundleIconFile</key><string>AppIcon</string>"
+    } else {
+        ""
+    };
     let exe = macos.join("launch");
     std::fs::write(&exe, script)?;
     #[cfg(unix)]
@@ -136,7 +150,7 @@ pub fn export_macos_app(bottle: &Bottle, l: &Launcher, cli: &Path) -> Result<Pat
   <key>CFBundleName</key><string>{name}</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
-  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>{icon_key}
 </dict>
 </plist>
 "#,

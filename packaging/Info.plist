@@ -4,6 +4,7 @@
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleExecutable</key><string>yutea-app</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIdentifier</key><string>app.yutea.YUTEA</string>
   <key>CFBundleName</key><string>YUTEA</string>
   <key>CFBundleDisplayName</key><string>YUTEA</string>

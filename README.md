@@ -1,6 +1,20 @@
-# YUTEA
+<p align="center">
+  <img src="assets/logo.svg" width="180" alt="YUTEA logo">
+</p>
 
-Run Windows games and apps on your Mac, written in Rust.
+<h1 align="center">YUTEA</h1>
+
+<p align="center"><b>Run Windows games on your Mac.</b><br>
+GTA V · Red Dead Redemption 2 · Steam — on macOS 13 Ventura and newer, written in Rust.</p>
+
+<p align="center">
+  <a href="#step-by-step-from-zero-to-playing">Get started</a> ·
+  <a href="#updating-yutea">Update</a> ·
+  <a href="#troubleshooting">Troubleshooting</a> ·
+  <a href="https://utkarsh25bsa10017-coder.github.io/YUTEA/">Home page</a>
+</p>
+
+---
 
 YUTEA manages **bottles** (separate Windows environments) on top of Wine and the
 Mac's game translation layers (Apple D3DMetal, DXMT, DXVK). It is tuned for
@@ -81,13 +95,13 @@ Check it worked: `cargo --version` should print a version number.
 ### Step 3 — Download and build YUTEA
 
 ```bash
-cd ~
-git clone https://github.com/utkarsh25bsa10017-coder/YUTEA.git
-cd YUTEA
+git clone https://github.com/utkarsh25bsa10017-coder/YUTEA.git ~/YUTEA-source
+cd ~/YUTEA-source
 scripts/bundle-macos.sh
 cp -R dist/YUTEA.app /Applications/
 ```
-Already cloned it before? Run `cd ~/YUTEA && git pull && scripts/update.sh` instead.
+The source code goes in `~/YUTEA-source`. Keep it out of `~/YUTEA`, which is the
+folder Steam downloads your games into.
 
 The first build takes a few minutes and ends with **"Built dist/YUTEA.app"**.
 If it stops with `error[...]` lines, copy the whole output and report it.
@@ -199,14 +213,14 @@ it starts the game without opening YUTEA.
 ## Updating YUTEA
 
 ```bash
-cd ~/YUTEA
+cd ~/YUTEA-source
 git pull
 scripts/update.sh
 ```
 
 `scripts/update.sh` quits YUTEA, pulls the latest code, rebuilds and replaces
 `/Applications/YUTEA.app`, then opens it. Your bottles, settings and games are
-not touched. (After this first time, just `cd ~/YUTEA && scripts/update.sh`.)
+not touched. (After this first time, just `cd ~/YUTEA-source && scripts/update.sh`.)
 
 ## Recommended in-game settings
 
@@ -345,5 +359,8 @@ yutea hud on
 crates/yutea-core   bottles, runtimes, backends, drives, Steam, profiles (no GUI)
 crates/yutea-app    the Mac app (egui), HUD overlay, global shortcut
 crates/yutea-cli    the `yutea` command
-scripts/            bundle-macos.sh, get-components.sh
+tools/yutea-icon    renders assets/logo.svg into the macOS app icon
+assets/logo.svg     the logo
+docs/               the home page (GitHub Pages)
+scripts/            bundle-macos.sh, update.sh, get-components.sh
 ```

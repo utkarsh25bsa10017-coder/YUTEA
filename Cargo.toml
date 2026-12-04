@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/yutea-core", "crates/yutea-app", "crates/yutea-cli"]
+members = ["crates/yutea-core", "crates/yutea-app", "crates/yutea-cli", "tools/yutea-icon"]
 
 [workspace.package]
 version = "0.1.0"

@@ -38,6 +38,17 @@ else
   OUT=target/release
 fi
 
+echo "==> App icon"
+ICONSET=target/AppIcon.iconset
+rm -rf "$ICONSET" target/AppIcon.icns
+HAVE_ICON=0
+if cargo run --quiet --release -p yutea-icon -- assets/logo.svg "$ICONSET" \
+   && iconutil -c icns "$ICONSET" -o target/AppIcon.icns; then
+  HAVE_ICON=1
+else
+  echo "   (couldn't make the icon; the app still works)"
+fi
+
 APP=dist/YUTEA.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -45,6 +56,10 @@ cp packaging/Info.plist "$APP/Contents/Info.plist"
 for b in "${BINS[@]}"; do
   cp "$OUT/$b" "$APP/Contents/MacOS/$b"
 done
+
+if [[ "$HAVE_ICON" == 1 ]]; then
+  cp target/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+fi
 
 # Ad-hoc signature so macOS runs the app on this Mac.
 codesign --force --deep --sign - "$APP"

@@ -20,5 +20,6 @@ scripts/bundle-macos.sh
 echo "==> Installing to /Applications"
 rm -rf /Applications/YUTEA.app
 cp -R dist/YUTEA.app /Applications/
+touch /Applications/YUTEA.app   # make Finder and the Dock pick up a new icon
 open /Applications/YUTEA.app
 echo "==> YUTEA is up to date: $(git log -1 --format='%h %s')"

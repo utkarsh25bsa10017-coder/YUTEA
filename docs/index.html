@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YUTEA: Run Windows games on your Mac</title>
+<meta name="description" content="YUTEA runs Windows games like GTA V and Red Dead Redemption 2 on macOS 13 Ventura and newer. Free, open source, written in Rust.">
+<link rel="icon" type="image/svg+xml" href="logo.svg">
+<meta property="og:title" content="YUTEA: Run Windows games on your Mac">
+<meta property="og:description" content="GTA V, RDR2 and Steam games on macOS, with automatic setup and a performance HUD.">
+<style>
+  :root {
+    --bg: #070b08;
+    --panel: #0f1711;
+    --panel-2: #142017;
+    --line: #1f2f23;
+    --text: #e8f0e9;
+    --muted: #93a596;
+    --accent: #76b900;
+    --accent-2: #b6f23a;
+    --radius: 18px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+    color: var(--text);
+    background:
+      radial-gradient(900px 500px at 50% -10%, rgba(118,185,0,.22), transparent 70%),
+      var(--bg);
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent-2); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+  nav { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: .08em; color: var(--text); }
+  .brand img { width: 34px; height: 34px; }
+  nav .links a { color: var(--muted); margin-left: 22px; font-size: 15px; }
+  nav .links a:hover { color: var(--text); text-decoration: none; }
+
+  .hero { text-align: center; padding: 56px 0 72px; }
+  .hero img.logo { width: 200px; height: 200px; filter: drop-shadow(0 20px 50px rgba(118,185,0,.35)); }
+  .hero h1 { font-size: clamp(40px, 7vw, 72px); line-height: 1.05; margin: 18px 0 14px; letter-spacing: -.02em; }
+  .hero h1 span { background: linear-gradient(90deg, var(--accent-2), var(--accent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero p.lead { font-size: 20px; color: var(--muted); max-width: 640px; margin: 0 auto 30px; }
+  .cta { display: inline-flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  .btn { display: inline-block; padding: 13px 22px; border-radius: 12px; font-weight: 650; border: 1px solid var(--line); color: var(--text); background: var(--panel); }
+  .btn:hover { text-decoration: none; border-color: #2d4532; }
+  .btn.primary { background: linear-gradient(180deg, #86cc0a, #5d9600); border-color: transparent; color: #071006; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .tags { margin-top: 26px; color: var(--muted); font-size: 14px; }
+  .tags b { color: var(--text); font-weight: 600; }
+
+  section { padding: 56px 0; border-top: 1px solid var(--line); }
+  h2 { font-size: 30px; margin: 0 0 8px; letter-spacing: -.01em; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .card { background: linear-gradient(180deg, var(--panel-2), var(--panel)); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; }
+  .card .ic { font-size: 24px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; background: rgba(118,185,0,.12); margin-bottom: 12px; }
+  .card h3 { margin: 0 0 6px; font-size: 17px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  th, td { padding: 13px 16px; text-align: left; border-bottom: 1px solid var(--line); font-size: 15px; }
+  th { color: var(--muted); font-weight: 600; background: var(--panel-2); }
+  tr:last-child td { border-bottom: none; }
+  .yes { color: var(--accent-2); font-weight: 600; }
+  .no { color: #e06c6c; }
+  .warn { color: #f2c94c; }
+
+  .steps { counter-reset: step; display: grid; gap: 14px; }
+  .step { display: grid; grid-template-columns: 44px 1fr; gap: 16px; align-items: start; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; }
+  .step::before { counter-increment: step; content: counter(step); width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: #071006; background: var(--accent); }
+  .step h3 { margin: 2px 0 6px; font-size: 17px; }
+  .step p { margin: 0 0 8px; color: var(--muted); }
+  pre { position: relative; margin: 8px 0 0; background: #050806; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; overflow-x: auto; font: 14px/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: #d9f5b0; }
+  .copy { position: absolute; top: 8px; right: 8px; font: 12px -apple-system, sans-serif; color: var(--muted); background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 4px 9px; cursor: pointer; }
+  .copy:hover { color: var(--text); }
+
+  .note { background: rgba(242,201,76,.07); border: 1px solid rgba(242,201,76,.25); border-radius: var(--radius); padding: 18px 20px; color: #e9dcb0; }
+  .note b { color: #f6e7a8; }
+
+  footer { padding: 36px 0 60px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); text-align: center; }
+  @media (max-width: 640px) { nav .links a:not(:last-child) { display: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <a class="brand" href="#"><img src="logo.svg" alt="">YUTEA</a>
+    <div class="links">
+      <a href="#features">Features</a>
+      <a href="#macs">Your Mac</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/utkarsh25bsa10017-coder/YUTEA">GitHub</a>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <img class="logo" src="logo.svg" alt="YUTEA logo: a green teacup with Y-shaped steam and a controller">
+    <h1>Windows games.<br><span>On your Mac.</span></h1>
+    <p class="lead">YUTEA runs GTA V, Red Dead Redemption 2 and your Steam library on macOS. It sets itself up, tunes each game, and shows your FPS.</p>
+    <div class="cta">
+      <a class="btn primary" href="#install">Get started</a>
+      <a class="btn" href="https://github.com/utkarsh25bsa10017-coder/YUTEA">View on GitHub</a>
+    </div>
+    <div class="tags"><b>Free</b> · open source · Rust · macOS 13 Ventura and newer · Apple Silicon &amp; Intel</div>
+  </header>
+
+  <section id="features">
+    <h2>Everything in one app</h2>
+    <p class="sub">Built on the same open-source Wine that powers commercial Mac game tools.</p>
+    <div class="grid">
+      <div class="card"><div class="ic">⚡</div><h3>Automatic setup</h3><p>Downloads Wine, DXVK and DXMT on first launch and imports Apple's D3DMetal for you. Nothing to configure.</p></div>
+      <div class="card"><div class="ic">🎮</div><h3>Tuned for Rockstar</h3><p>Ready-made profiles for GTA V Legacy, GTA V Enhanced and Red Dead Redemption 2.</p></div>
+      <div class="card"><div class="ic">🖥</div><h3>Every graphics engine</h3><p>D3DMetal, DXMT, DXVK and WineD3D. Auto picks the fastest one your Mac supports.</p></div>
+      <div class="card"><div class="ic">📊</div><h3>Performance HUD</h3><p>Press ⌃⌥H for an overlay with FPS, CPU, GPU and memory, like the one on gaming PCs.</p></div>
+      <div class="card"><div class="ic">💾</div><h3>Games on your Mac's disk</h3><p>Steam installs into a plain <code>YUTEA</code> folder you can see in Finder, kept even if you delete a bottle.</p></div>
+      <div class="card"><div class="ic">🍶</div><h3>Bottles</h3><p>Separate Windows environments. Duplicate instantly, export, restore, or edit their settings file.</p></div>
+      <div class="card"><div class="ic">🖱</div><h3>External mouse ready</h3><p>One click for proper mouse-look and notched scroll wheels in games.</p></div>
+      <div class="card"><div class="ic">🚀</div><h3>Dock launchers</h3><p>Turn any game into a Mac app in your Dock that starts it with one click.</p></div>
+    </div>
+  </section>
+
+  <section id="macs">
+    <h2>Will it run on my Mac?</h2>
+    <p class="sub">Check  → About This Mac for your chip and macOS version.</p>
+    <table>
+      <tr><th>Your Mac</th><th>GTA V Legacy</th><th>GTA V Enhanced</th><th>Red Dead Redemption 2</th></tr>
+      <tr><td>Apple Silicon, macOS 14 Sonoma or newer</td><td class="yes">✓ Yes</td><td class="yes">✓ Yes</td><td class="yes">✓ Yes</td></tr>
+      <tr><td>Apple Silicon, macOS 13 Ventura</td><td class="yes">✓ Yes (DXVK)</td><td class="no">✗ No</td><td class="no">✗ No</td></tr>
+      <tr><td>Intel Mac, macOS 13+</td><td class="warn">~ Strong GPU needed</td><td class="no">✗ No</td><td class="no">✗ No</td></tr>
+    </table>
+  </section>
+
+  <section id="install">
+    <h2>Install in a few steps</h2>
+    <p class="sub">Paste each block into Terminal (Applications → Utilities → Terminal). The <a href="https://github.com/utkarsh25bsa10017-coder/YUTEA#step-by-step-from-zero-to-playing">full guide</a> has more detail.</p>
+    <div class="steps">
+      <div class="step"><div>
+        <h3>Install the build tools</h3>
+        <p>Apple's command-line tools and Rust. You only do this once.</p>
+        <pre><button class="copy">Copy</button>xcode-select --install
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+source "$HOME/.cargo/env"</pre>
+      </div></div>
+      <div class="step"><div>
+        <h3>Build YUTEA</h3>
+        <p>Takes a few minutes the first time.</p>
+        <pre><button class="copy">Copy</button>git clone https://github.com/utkarsh25bsa10017-coder/YUTEA.git ~/YUTEA-source
+cd ~/YUTEA-source
+scripts/bundle-macos.sh
+cp -R dist/YUTEA.app /Applications/</pre>
+      </div></div>
+      <div class="step"><div>
+        <h3>Get D3DMetal (Apple Silicon + macOS 14)</h3>
+        <p>Download <b>Game Porting Toolkit</b> from <a href="https://developer.apple.com/games/">developer.apple.com/games</a> and leave the .dmg in Downloads. YUTEA imports it automatically.</p>
+      </div></div>
+      <div class="step"><div>
+        <h3>Open YUTEA and play</h3>
+        <p>It sets itself up on first launch. Then: <b>New Bottle</b> → pick your game → <b>Install Software → Steam</b> → install the game to drive <b>X:</b> → <b>Launch</b>.</p>
+      </div></div>
+    </div>
+    <p class="sub" style="margin-top:22px">Updating later: <code>cd ~/YUTEA-source &amp;&amp; git pull &amp;&amp; scripts/update.sh</code></p>
+  </section>
+
+  <section>
+    <div class="note"><b>Story mode only.</b> GTA Online and Red Dead Online use anti-cheat that blocks Wine on every Mac tool, so online modes don't work. Everything else in the games does.</div>
+  </section>
+
+  <footer>
+    YUTEA is an independent open-source project, not affiliated with Rockstar Games, Valve, Apple or CodeWeavers.<br>
+    <a href="https://github.com/utkarsh25bsa10017-coder/YUTEA">github.com/utkarsh25bsa10017-coder/YUTEA</a>
+  </footer>
+</div>
+<script>
+  document.querySelectorAll('.copy').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var text = btn.parentElement.innerText.replace(/^Copy\s*/, '').replace(/^Copied\s*/, '');
+      navigator.clipboard.writeText(text).then(function () {
+        btn.textContent = 'Copied';
+        setTimeout(function () { btn.textContent = 'Copy'; }, 1500);
+      });
+    });
+  });
+</script>
+</body>
+</html>
