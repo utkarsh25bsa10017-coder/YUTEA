@@ -64,7 +64,12 @@ impl YuteaApp {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(12.0, 12.0);
             for l in &b.config.launchers {
-                let card = egui::Frame::group(ui.style()).show(ui, |ui| {
+                // Sense clicks on the card *before* its contents are added, so
+                // the Launch and ⋯ buttons stay on top. (Calling interact() on
+                // the finished frame put an invisible layer over them that ate
+                // every left click.)
+                let card = ui.scope_builder(egui::UiBuilder::new().sense(egui::Sense::click()), |ui| {
+                    egui::Frame::group(ui.style()).show(ui, |ui| {
                     ui.set_width(240.0);
                     ui.vertical(|ui| {
                         ui.label(RichText::new(&l.name).size(16.0).strong());
@@ -83,10 +88,9 @@ impl YuteaApp {
                             ui.menu_button("⋯", |ui| menu_items(ui, l, &mut out));
                         });
                     });
+                    });
                 });
-                card.response
-                    .interact(egui::Sense::click())
-                    .context_menu(|ui| menu_items(ui, l, &mut out));
+                card.response.context_menu(|ui| menu_items(ui, l, &mut out));
             }
         });
 
