@@ -22,10 +22,23 @@ RESULTS="$HOME/Desktop/steam-window-test.txt"
 [[ -x "$WINE" ]] || { echo "No Wine found at $ROOT (open YUTEA once first)"; exit 1; }
 
 stop_all() {
+  # Close Steam properly first: a forced quit leaves a browser cache behind
+  # that can keep Steam's window dark on the next start (YUTEA does the same).
+  if pgrep -if 'steam(webhelper)?\.exe' >/dev/null; then
+    "$WINE" "$STEAM" -shutdown >/dev/null 2>&1 &
+    local ask=$!
+    for _ in $(seq 15); do
+      sleep 2
+      kill -0 "$ask" 2>/dev/null && continue
+      pgrep -if 'steam(webhelper)?\.exe' >/dev/null || break
+    done
+    kill "$ask" 2>/dev/null
+  fi
   "$ROOT/bin/wineserver" -k >/dev/null 2>&1
   killall -9 wineserver wine64-preloader wine-preloader wine64 wine >/dev/null 2>&1
   pkill -9 -f '\.exe' >/dev/null 2>&1
   sleep 3
+  rm -rf "$WINEPREFIX"/drive_c/users/*/AppData/Local/Steam/htmlcache
 }
 
 BASIC=(-cef-disable-gpu -cef-disable-gpu-compositing)

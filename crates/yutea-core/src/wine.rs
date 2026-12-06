@@ -64,10 +64,7 @@ pub fn environment(s: &Settings, sys: &SystemInfo, b: &Bottle, backend: Backend)
         env.insert(k.to_string(), v.to_string());
     };
     set("WINEPREFIX", &b.dir.to_string_lossy());
-    set(
-        "WINEDEBUG",
-        if c.debug_channels.trim().is_empty() { "-all" } else { c.debug_channels.trim() },
-    );
+    set("WINEDEBUG", debug_channels(b));
     if c.msync {
         set("WINEMSYNC", "1");
     }
@@ -91,12 +88,7 @@ pub fn environment(s: &Settings, sys: &SystemInfo, b: &Bottle, backend: Backend)
     for (k, v) in &c.dll_overrides {
         overrides.insert(k.clone(), v.clone());
     }
-    let joined = overrides
-        .iter()
-        .map(|(k, v)| format!("{k}={v}"))
-        .collect::<Vec<_>>()
-        .join(";");
-    set("WINEDLLOVERRIDES", &joined);
+    set("WINEDLLOVERRIDES", &join_overrides(&overrides));
 
     for (k, v) in &c.env {
         if !k.trim().is_empty() {
@@ -104,6 +96,54 @@ pub fn environment(s: &Settings, sys: &SystemInfo, b: &Bottle, backend: Backend)
         }
     }
     env
+}
+
+/// WINEDEBUG for a bottle; "-all" keeps logs small.
+fn debug_channels(b: &Bottle) -> &str {
+    let d = b.config.debug_channels.trim();
+    if d.is_empty() {
+        "-all"
+    } else {
+        d
+    }
+}
+
+fn join_overrides(overrides: &BTreeMap<String, String>) -> String {
+    overrides
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
+/// Wine setup for Steam.
+///
+/// `game == true`: Steam is started to launch a game, which inherits Steam's
+/// Wine, so it gets the bottle's full setup ([`context`]).
+///
+/// `game == false`: Steam's own window. That only drew on the Mac with the
+/// user's plain Wine (no DXMT/D3DMetal copy) and nothing but WINEPREFIX set,
+/// so that is all it gets: Wine's built-in DirectX, no sync tweaks, no HUD,
+/// no custom variables.
+pub fn steam_context(s: &Settings, sys: &SystemInfo, b: &Bottle, game: bool) -> Result<WineCtx> {
+    if game {
+        return context(s, sys, b);
+    }
+    let backend = Backend::WineD3D;
+    let runtime = runtime::for_backend(s, backend)?;
+    let mut env = BTreeMap::new();
+    env.insert("WINEPREFIX".to_string(), b.dir.to_string_lossy().into_owned());
+    env.insert("WINEDEBUG".to_string(), debug_channels(b).to_string());
+    // Bottles on DXVK keep DXVK's DLLs in system32: use Wine's own instead.
+    let overrides: BTreeMap<String, String> = backend.dll_overrides().into_iter().collect();
+    env.insert("WINEDLLOVERRIDES".to_string(), join_overrides(&overrides));
+    Ok(WineCtx {
+        runtime,
+        prefix: b.dir.clone(),
+        backend,
+        env,
+        logs: b.logs_dir(),
+    })
 }
 
 pub fn context(s: &Settings, sys: &SystemInfo, b: &Bottle) -> Result<WineCtx> {

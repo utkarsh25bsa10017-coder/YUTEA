@@ -6,7 +6,7 @@ use crate::app::{YuteaApp, ACCENT_DARK, BAD};
 use crate::tasks::Done;
 use eframe::egui::{self, Align2, RichText};
 use yutea_core::{
-    bottle::Bottle, drives, fsutil, launcher, launcher::Launcher, profiles, wine, WindowsVersion,
+    bottle::Bottle, drives, fsutil, launcher, launcher::Launcher, profiles, steam, wine, WindowsVersion,
 };
 
 pub struct NewBottleForm {
@@ -236,9 +236,7 @@ impl YuteaApp {
         if ok && !name.trim().is_empty() {
             let (s, sys, mut b) = (self.settings.clone(), self.sys.clone(), self.bottles[idx].clone());
             self.tasks.spawn(ctx, format!("Renaming {}", b.config.name), move || {
-                if let Ok(c) = wine::context(&s, &sys, &b) {
-                    let _ = c.kill_all();
-                }
+                let _ = steam::stop_bottle(&s, &sys, &b);
                 b.rename(&name)?;
                 Ok(Done::select(b.dir.clone(), format!("now \"{}\"", b.config.name)))
             });
@@ -280,9 +278,7 @@ impl YuteaApp {
             let (s, sys, b) = (self.settings.clone(), self.sys.clone(), self.bottles[idx].clone());
             self.selected = None;
             self.tasks.spawn(ctx, format!("Deleting {name}"), move || {
-                if let Ok(c) = wine::context(&s, &sys, &b) {
-                    let _ = c.kill_all();
-                }
+                let _ = steam::stop_bottle(&s, &sys, &b);
                 b.delete()?;
                 Ok(Done::msg("moved to Trash"))
             });

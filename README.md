@@ -163,7 +163,15 @@ turns solid (●).
 2. Wait for **✔ Installing Steam … installed** in the status bar (a few minutes).
 3. Go to the **Launchers** tab and press **▶ Launch** on the **Steam** card.
 4. Steam updates itself the first time (this can take a while), then shows the
-   sign-in window. Sign in with your Steam account.
+   sign-in window. Sign in with your Steam account and tick **Remember me**.
+
+How YUTEA starts Steam: the **Steam** card opens Steam's window on plain Wine
+with software drawing, which is the setup that draws Steam's window on a Mac. A **game**
+card restarts Steam hidden on the bottle's graphics backend (DXMT, D3DMetal…),
+because games started by Steam use Steam's Wine. So start games from YUTEA's game
+cards, not from Steam's **Play** button. Before each start YUTEA clears Steam's
+browser cache, and **Kill All** asks Steam to close properly before stopping
+anything.
 
 ### Step 8 — Make Steam download to your Mac's YUTEA folder
 
@@ -194,7 +202,8 @@ press **Open Full Disk Access settings** and allow YUTEA.
 
 1. In YUTEA, go to **Launchers** and press **▶ Launch** on the game card
    (**GTA V**, **GTA V Enhanced** or **Red Dead Redemption 2**). The card starts
-   the game through Steam, so Steam opens first.
+   the game through Steam, with Steam's window hidden. Don't use Steam's own
+   **Play** button: a game started there runs without the fast graphics backend.
 2. The first time, the **Rockstar Games Launcher** installs and asks you to
    sign in with a Rockstar account (free). After that the game starts.
 3. Set the graphics options below, then restart the game once.
@@ -251,7 +260,7 @@ Most problems show up in the bottle's **Logs** tab. Open the newest log first.
 | Setup failed / Wine not found | Check your internet connection, then **⚙ Components → ⟳ Set up everything automatically**. Details are in **History**. Manual alternative: `brew install --cask gcenx/wine/game-porting-toolkit` (macOS 14+) or `brew install --cask gcenx/wine/wine-stable` (Ventura), then Wine runtime → Auto-detect |
 | D3DMetal is greyed out | The reason is shown in the list: needs Apple Silicon, macOS 14+, and D3DMetal set up (**⚙ Components → D3DMetal → Auto-detect**) |
 | Wine says "bad CPU type" | Install Rosetta 2 (Step 2) |
-| Steam window is black or blank | Wait a minute on the first start. Otherwise **⏹ Kill All**, then launch Steam again |
+| Steam window is black or blank | Wait a minute on the first start. Otherwise **⏹ Kill All** (it closes Steam properly and its cache is cleared on the next start), then launch the **Steam** card again |
 | Game doesn't start | **⏹ Kill All**, launch again. Then try another backend in **Settings → Graphics backend** (D3DMetal ↔ DXMT/DXVK for DX11 games) |
 | Game was working, now crashes after changing settings | **Bottle Actions → Re-apply Settings**, then **Rebuild graphics runtimes** |
 | Low FPS | Lower the resolution, keep High Resolution Mode **off**, keep MSync **on**, close other apps. Watch GPU % in the HUD |

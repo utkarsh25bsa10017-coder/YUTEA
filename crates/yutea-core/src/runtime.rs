@@ -88,10 +88,26 @@ fn variant(
     let _guard = BUILD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = paths::runtimes_dir().join(name);
     let stamp = dir.join(".yutea-variant");
-    let want = format!("base={}\nsrc={}\n", base.display(), src.display());
+    // The base's wineserver identifies its Wine build: Steam's window runs on
+    // the base and games on this copy in the same bottle, so both must be the
+    // same build. A replaced base (same folder, new Wine) rebuilds the copy.
+    let server = std::fs::metadata(base.join("bin/wineserver"));
+    let build = server
+        .as_ref()
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
+    let size = server.map_or(0, |m| m.len());
+    let want = format!(
+        "base={}\nsrc={}\nwineserver={build}:{size}\n",
+        base.display(),
+        src.display()
+    );
     if std::fs::read_to_string(&stamp).ok().as_deref() == Some(want.as_str())
         && Runtime::new(dir.clone()).is_valid()
     {
+        match_inf_date(base, &dir);
         return Ok(Runtime::new(dir));
     }
     if dir.exists() {
@@ -100,8 +116,27 @@ fn variant(
     fsutil::clone_tree(base, &dir)?;
     overlay(&dir, src)?;
     fsutil::strip_quarantine(&dir);
+    match_inf_date(base, &dir);
     std::fs::write(stamp, want)?;
     Ok(Runtime::new(dir))
+}
+
+/// Wine re-runs its slow "updating the Wine configuration" step whenever
+/// wine.inf's date differs from the one the bottle was last updated with.
+/// Steam's window runs on the base Wine and games on this copy, in the same
+/// bottle, so the copy's wine.inf must carry the base's date.
+fn match_inf_date(base: &Path, dir: &Path) {
+    const INF: &str = "share/wine/wine.inf";
+    let Ok(date) = std::fs::metadata(base.join(INF)).and_then(|m| m.modified()) else {
+        return;
+    };
+    let copy = dir.join(INF);
+    if std::fs::metadata(&copy).and_then(|m| m.modified()).ok() == Some(date) {
+        return;
+    }
+    if let Ok(f) = std::fs::File::options().write(true).open(&copy) {
+        let _ = f.set_modified(date);
+    }
 }
 
 /// Delete the per-backend clones; they are rebuilt on next launch.

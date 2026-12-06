@@ -256,16 +256,14 @@ impl YuteaApp {
             }
             BottleAction::KillAll => {
                 self.tasks.spawn(ctx, format!("Stopping programs in {name}"), move || {
-                    wine::context(&s, &sys, &b)?.kill_all()?;
+                    steam::stop_bottle(&s, &sys, &b)?;
                     Ok(Done::msg(""))
                 });
             }
             BottleAction::Rename => self.ui.rename = Some(name),
             BottleAction::Duplicate => {
                 self.tasks.spawn(ctx, format!("Duplicating {name}"), move || {
-                    if let Ok(c) = wine::context(&s, &sys, &b) {
-                        let _ = c.kill_all();
-                    }
+                    let _ = steam::stop_bottle(&s, &sys, &b);
                     let copy = b.duplicate()?;
                     Ok(Done::select(copy.dir.clone(), format!("created {}", copy.config.name)))
                 });
@@ -276,9 +274,7 @@ impl YuteaApp {
                     .save_file();
                 if let Some(dest) = file {
                     self.tasks.spawn(ctx, format!("Exporting {name}"), move || {
-                        if let Ok(c) = wine::context(&s, &sys, &b) {
-                            let _ = c.kill_all();
-                        }
+                        let _ = steam::stop_bottle(&s, &sys, &b);
                         archive::export(&b, &dest)?;
                         Ok(Done::msg(format!("saved to {}", dest.display())))
                     });

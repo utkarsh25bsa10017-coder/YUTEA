@@ -35,7 +35,7 @@ enum Cmd {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
-    /// Stop every program running in a bottle.
+    /// Stop every program running in a bottle (Steam is closed properly first).
     Kill {
         #[arg(long)]
         bottle: String,
@@ -110,7 +110,7 @@ fn main() -> Result<()> {
         }
         Cmd::Kill { bottle } => {
             let b = Bottle::find(&bottle)?;
-            wine::context(&settings, &sys, &b)?.kill_all()?;
+            yutea_core::steam::stop_bottle(&settings, &sys, &b)?;
         }
         Cmd::Env { bottle } => {
             let b = Bottle::find(&bottle)?;

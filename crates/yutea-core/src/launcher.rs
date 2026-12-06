@@ -2,7 +2,12 @@
 //! macOS `.app` shortcuts YUTEA can create for them.
 
 use crate::{
-    bottle::Bottle, drives, fsutil, paths, settings::Settings, system::SystemInfo, wine,
+    bottle::Bottle,
+    drives, fsutil, paths,
+    settings::Settings,
+    steam::{self, SteamMode},
+    system::SystemInfo,
+    wine,
 };
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
@@ -66,16 +71,14 @@ pub fn wine_args(bottle: &Bottle, command: &str, args: &[String]) -> (Vec<OsStri
 }
 
 /// Steam's window is drawn by steamwebhelper (Chromium). Under Wine on macOS
-/// its GPU path (Direct3D 11 through D3DMetal/DXMT) crashes, and Steam then
-/// quits or runs with no window. These options make it draw in software.
-/// Unknown options are ignored by Steam, so older and newer clients are safe.
-pub const STEAM_UI_FLAGS: [&str; 5] = [
-    "-cef-disable-gpu",
-    "-cef-disable-gpu-compositing",
-    "-cef-disable-d3d11",
-    "-cef-disable-sandbox",
-    "-no-cef-sandbox",
-];
+/// its GPU path crashes or draws nothing. These two options make it draw in
+/// software; on the Mac they were the only ones that showed the sign-in
+/// screen (more options, such as -cef-disable-d3d11 or turning off the
+/// sandbox, are deliberately not added).
+pub const STEAM_UI_FLAGS: [&str; 2] = ["-cef-disable-gpu", "-cef-disable-gpu-compositing"];
+
+/// Starts Steam without showing its window, for game launches.
+const STEAM_SILENT: &str = "-silent";
 
 /// Exit code Steam uses for "I updated myself, start me again".
 pub const STEAM_RESTART_CODE: i32 = 42;
@@ -86,18 +89,55 @@ pub fn is_steam(command: &str) -> bool {
     c == "steam.exe" || c.ends_with("\\steam.exe") || c.ends_with("/steam.exe")
 }
 
-/// Arguments for a command, with Steam's window fixes added for steam.exe.
+/// Arguments for a command, with Steam's window fixes added for steam.exe,
+/// and `-silent` when Steam is started to launch a game.
 fn final_args(command: &str, args: &[String]) -> Vec<String> {
     if !is_steam(command) {
         return args.to_vec();
     }
-    let mut out: Vec<String> = STEAM_UI_FLAGS
-        .iter()
+    let mut add: Vec<&str> = STEAM_UI_FLAGS.to_vec();
+    if SteamMode::for_args(args) == SteamMode::Game {
+        add.push(STEAM_SILENT);
+    }
+    let mut out: Vec<String> = add
+        .into_iter()
         .filter(|f| !args.iter().any(|a| a.eq_ignore_ascii_case(f)))
         .map(|f| f.to_string())
         .collect();
     out.extend(args.iter().cloned());
     out
+}
+
+/// Start steam.exe in a bottle: its window on plain Wine, games on the
+/// bottle's graphics runtime (see [`steam::SteamMode`]).
+fn spawn_steam(
+    s: &Settings,
+    sys: &SystemInfo,
+    bottle: &Bottle,
+    name: &str,
+    command: &str,
+    args: &[String],
+    workdir: Option<&Path>,
+    extra_env: &BTreeMap<String, String>,
+) -> Result<(Child, PathBuf)> {
+    let mode = SteamMode::for_args(args);
+    if mode == SteamMode::Game && !steam::signed_in(bottle) {
+        // Starting hidden would leave the sign-in screen nowhere to be seen.
+        let ctx = steam::prepare_start(s, sys, bottle, SteamMode::Window)?;
+        let (wargs, dir) = wine_args(bottle, command, &final_args(command, &[]));
+        let _ = ctx.spawn("Steam", wargs, dir.as_deref())?;
+        bail!(
+            "Sign in to Steam first. Its sign-in window is opening now (it can take a minute): \
+             sign in with \"Remember me\" ticked, then click Launch on {name} again."
+        );
+    }
+    let mut ctx = steam::prepare_start(s, sys, bottle, mode)?;
+    if mode == SteamMode::Game {
+        ctx.env.extend(extra_env.iter().map(|(k, v)| (k.clone(), v.clone())));
+    }
+    let (wargs, default_dir) = wine_args(bottle, command, &final_args(command, args));
+    let dir = workdir.map(Path::to_path_buf).or(default_dir);
+    ctx.spawn(name, wargs, dir.as_deref())
 }
 
 /// Start a command in a bottle (preparing drives, DLLs and registry first).
@@ -116,6 +156,9 @@ pub fn spawn(
         bail!("Nothing to run: the command is empty");
     }
     wine::apply_settings(s, sys, bottle, false)?;
+    if is_steam(command) {
+        return spawn_steam(s, sys, bottle, name, command, args, workdir, extra_env);
+    }
     let mut ctx = wine::context(s, sys, bottle)?;
     ctx.env.extend(extra_env.iter().map(|(k, v)| (k.clone(), v.clone())));
     let (wargs, default_dir) = wine_args(bottle, command, &final_args(command, args));
@@ -175,15 +218,6 @@ fn log_shows_crash(log: &Path) -> bool {
     })
 }
 
-/// Is a steam.exe process running? (Wine programs show up under their .exe name.)
-fn steam_running() -> bool {
-    std::process::Command::new("pgrep")
-        .args(["-i", "-f", r"steam\.exe"])
-        .stdout(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
-}
-
 /// Run a command and wait for it. When Steam exits with
 /// [`STEAM_RESTART_CODE`] after updating itself, start it again.
 pub fn run(
@@ -216,8 +250,11 @@ pub fn run(
         let steam_running = !killed && !crashed && steam && {
             // Give a restarted Steam a moment to show up.
             std::thread::sleep(Duration::from_secs(3));
-            steam_running()
+            steam::running()
         };
+        if steam && !steam_running {
+            steam::clear_mode(bottle);
+        }
         return Ok(Finished { status, log, steam_running, killed, crashed });
     }
 }
@@ -330,7 +367,15 @@ mod tests {
         let out = final_args(r"C:\Program Files (x86)\Steam\steam.exe", &args);
         assert_eq!(out.iter().filter(|a| *a == "-cef-disable-gpu").count(), 1);
         assert!(out.ends_with(&args));
-        assert!(out.contains(&"-cef-disable-d3d11".to_string()));
+        assert!(out.contains(&"-cef-disable-gpu-compositing".to_string()));
+        assert!(out.contains(&"-silent".to_string()));
+        assert!(!out.contains(&"-cef-disable-d3d11".to_string()));
         assert_eq!(final_args("game.exe", &args), args);
+    }
+
+    #[test]
+    fn steam_window_gets_only_test_a_flags() {
+        let out = final_args(r"C:\Program Files (x86)\Steam\steam.exe", &[]);
+        assert_eq!(out, vec!["-cef-disable-gpu", "-cef-disable-gpu-compositing"]);
     }
 }
