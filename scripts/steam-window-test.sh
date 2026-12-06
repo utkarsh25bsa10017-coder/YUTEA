@@ -5,8 +5,12 @@
 # Steam open.
 #   scripts/steam-window-test.sh            # bottle "rockstar"
 #   scripts/steam-window-test.sh mybottle
+#   scripts/steam-window-test.sh --narrow   # test A works: find out which of
+#                                           # YUTEA's launch settings breaks it
 set -uo pipefail
 Y="$HOME/Library/Application Support/YUTEA"
+MODE=find
+if [[ "${1:-}" == "--narrow" ]]; then MODE=narrow; shift; fi
 BOTTLE="${1:-rockstar}"
 export WINEPREFIX="$Y/Bottles/$BOTTLE"
 ROOT=$(sed -n 's/^wine_root = "\(.*\)"$/\1/p' "$Y/settings.toml")
@@ -34,6 +38,16 @@ DESCS=(
   "basic, inside a Wine virtual desktop"
   "no extra options, inside a Wine virtual desktop"
 )
+if [[ "$MODE" == narrow ]]; then
+  NAMES=(G H I)
+  DESCS=(
+    "test A, with YUTEA's DXMT copy of Wine"
+    "test A, with YUTEA's environment settings"
+    "test A, with YUTEA's three extra Steam options"
+  )
+fi
+DXMT_WINE="$Y/Runtimes/dxmt/bin/wine"
+YUTEA_CLI=/Applications/YUTEA.app/Contents/MacOS/yutea
 
 run_test() {
   case "$1" in
@@ -43,6 +57,12 @@ run_test() {
     D) "$WINE" "$STEAM" -cef-single-process -cef-disable-gpu ;;
     E) "$WINE" explorer /desktop=Steam,1280x800 "$STEAM" "${BASIC[@]}" ;;
     F) "$WINE" explorer /desktop=Steam,1280x800 "$STEAM" ;;
+    G) if [[ -x "$DXMT_WINE" ]]; then "$DXMT_WINE" "$STEAM" "${BASIC[@]}"
+       else echo "(no DXMT copy of Wine at $DXMT_WINE)"; fi ;;
+    H) while IFS='=' read -r k v; do [[ -n "$k" ]] && export "$k=$v"; done \
+         < <("$YUTEA_CLI" env --bottle "$BOTTLE")
+       "$WINE" "$STEAM" "${BASIC[@]}" ;;
+    I) "$WINE" "$STEAM" "${BASIC[@]}" -cef-disable-d3d11 -cef-disable-sandbox -no-cef-sandbox ;;
   esac
 }
 
@@ -59,7 +79,7 @@ for i in "${!NAMES[@]}"; do
   run_test "$n" </dev/null >"$WINEPREFIX/.yutea/steam-test-$n.log" 2>&1 &
   read -r -p "    Can you SEE the sign-in screen (not just a dark window)? (y/n) " a < /dev/tty
   echo "Test $n (${DESCS[$i]}): $a" >> "$RESULTS"
-  if [[ "$a" == y* || "$a" == Y* ]]; then
+  if [[ "$MODE" == find && ( "$a" == y* || "$a" == Y* ) ]]; then
     echo
     echo "Test $n works. Steam is left open: you can sign in now."
     echo "Tell Claude: \"Test $n worked\"."
@@ -68,4 +88,13 @@ for i in "${!NAMES[@]}"; do
   stop_all
 done
 echo
-echo "None of the tests showed the sign-in screen. Send Claude the file $RESULTS"
+if [[ "$MODE" == narrow ]]; then
+  echo "Done. Starting Steam the way that works (test A), so you can sign in."
+  run_test A </dev/null >"$WINEPREFIX/.yutea/steam-test-A.log" 2>&1 &
+  echo
+  cat "$RESULTS"
+  echo
+  echo "Send Claude the lines above (also saved in $RESULTS)."
+else
+  echo "None of the tests showed the sign-in screen. Send Claude the file $RESULTS"
+fi
