@@ -45,7 +45,15 @@ pub fn effective_backend(s: &Settings, sys: &SystemInfo, b: &Bottle) -> Backend 
         .as_deref()
         .and_then(profiles::find)
         .map(|p| p.backend);
-    b.config.graphics.backend.resolve(preferred, s, sys)
+    let chosen = b.config.graphics.backend.resolve(preferred, s, sys);
+    // A backend that isn't set up (for example D3DMetal after switching away
+    // from the Game Porting Toolkit Wine) falls back to what Auto would pick,
+    // so programs still start.
+    if chosen.availability(s, sys).is_ok() {
+        chosen
+    } else {
+        Backend::Auto.resolve(preferred, s, sys)
+    }
 }
 
 /// Environment variables Wine is started with for this bottle.
