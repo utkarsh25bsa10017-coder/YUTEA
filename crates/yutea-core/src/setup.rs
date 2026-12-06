@@ -1,8 +1,9 @@
 //! Automatic setup: find or download every component YUTEA needs, so there is
 //! nothing to configure by hand.
 //!
-//! * Wine: an installed Wine app, otherwise Gcenx's build of Apple's Game
-//!   Porting Toolkit Wine (macOS 14+) or Wine Stable (Ventura) from GitHub.
+//! * Wine: an installed Wine app, otherwise Gcenx's Wine Staging build from
+//!   GitHub. (The Game Porting Toolkit Wine is no longer used: current Steam
+//!   crashes in its bcrypt.dll.)
 //! * DXVK and DXMT: downloaded from their GitHub releases.
 //! * D3DMetal: Apple only offers it behind an Apple ID sign-in, so it can't be
 //!   downloaded for you. YUTEA imports it automatically from a mounted
@@ -10,6 +11,8 @@
 //! * Rosetta 2 (Apple Silicon) and the YUTEA game folder.
 
 use crate::{
+    backend::Backend,
+    bottle::Bottle,
     components::{self, Component},
     fsutil, paths, runtime,
     settings::Settings,
@@ -63,8 +66,7 @@ struct Asset {
 
 /// Direct links to known-good releases. Tried first; the GitHub release list
 /// is only used if one of these ever disappears.
-const WINE_GPTK_URL: &str = "https://github.com/Gcenx/game-porting-toolkit/releases/download/Game-Porting-Toolkit-3.0-3/game-porting-toolkit-3.0-3.tar.xz";
-const WINE_STABLE_URL: &str = "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.0_1/wine-stable-11.0_1-macos-x64.tar.xz";
+const WINE_STAGING_URL: &str = "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.23/wine-staging-11.23-macos-x64.tar.xz";
 const DXVK_URL: &str = "https://github.com/Gcenx/DXVK-macOS/releases/download/v1.10.3-20230507-repack/dxvk-macOS-async-v1.10.3-20230507-repack.tar.gz";
 const DXMT_URL: &str = "https://github.com/3Shain/dxmt/releases/download/v0.80/dxmt-v0.80-builtin.tar.gz";
 
@@ -110,7 +112,7 @@ pub fn run(s: &mut Settings, sys: &SystemInfo, progress: &mut dyn FnMut(&str)) -
         progress("Setting up Wine");
         let result = match components::detect_wine() {
             Some(p) => Ok(p),
-            None => download_wine(sys, progress),
+            None => download_wine(progress),
         };
         match result {
             Ok(root) => {
@@ -174,6 +176,23 @@ pub fn run(s: &mut Settings, sys: &SystemInfo, progress: &mut dyn FnMut(&str)) -
         }
     }
 
+    // Bottles set to D3DMetal can't start anything once D3DMetal is gone
+    // (it came with the Game Porting Toolkit Wine): switch them to Auto.
+    if Backend::D3DMetal.availability(s, sys).is_err() {
+        for mut b in Bottle::all() {
+            if b.config.graphics.backend == Backend::D3DMetal {
+                b.config.graphics.backend = Backend::Auto;
+                steps.push(match b.save() {
+                    Ok(()) => Step::info(format!(
+                        "Bottle \"{}\": graphics set to Auto (D3DMetal is not set up with this Wine)",
+                        b.config.name
+                    )),
+                    Err(e) => Step::failed(format!("Bottle \"{}\": {e:#}", b.config.name)),
+                });
+            }
+        }
+    }
+
     if changed {
         let _ = runtime::reset_variants();
         if let Err(e) = s.save() {
@@ -197,18 +216,12 @@ fn install_rosetta() -> Result<()> {
     ]))
 }
 
-fn download_wine(sys: &SystemInfo, progress: &mut dyn FnMut(&str)) -> Result<PathBuf> {
-    let (repo, label): (&str, &str) = if sys.at_least(14, 0) {
-        ("Gcenx/game-porting-toolkit", "Game Porting Toolkit Wine")
-    } else {
-        ("Gcenx/macOS_Wine_builds", "Wine Stable")
-    };
+fn download_wine(progress: &mut dyn FnMut(&str)) -> Result<PathBuf> {
+    let label = "Wine Staging";
     progress(&format!("Downloading {label} (about 250 MB)"));
-    let extracted = if sys.at_least(14, 0) {
-        fetch_extract(repo, WINE_GPTK_URL, |n| n.starts_with("game-porting-toolkit") && n.ends_with(".tar.xz"))?
-    } else {
-        fetch_extract(repo, WINE_STABLE_URL, |n| n.starts_with("wine-stable") && n.ends_with(".tar.xz"))?
-    };
+    let extracted = fetch_extract("Gcenx/macOS_Wine_builds", WINE_STAGING_URL, |n| {
+        n.starts_with("wine-staging") && n.ends_with("-macos-x64.tar.xz")
+    })?;
     let app = find_app(&extracted).with_context(|| format!("no .app inside the {label} download"))?;
     let apps_dir = paths::components_dir().join("apps");
     std::fs::create_dir_all(&apps_dir)?;

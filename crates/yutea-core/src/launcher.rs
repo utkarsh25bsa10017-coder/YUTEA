@@ -132,6 +132,8 @@ pub struct Finished {
     pub steam_running: bool,
     /// The program was stopped with Kill All.
     pub killed: bool,
+    /// Wine reported a crash ("wine: Unhandled ...") in the program's log.
+    pub crashed: bool,
 }
 
 impl Finished {
@@ -139,6 +141,13 @@ impl Finished {
     pub fn summary(&self) -> Result<String> {
         if self.killed {
             return Ok("stopped (Kill All)".into());
+        }
+        if self.crashed {
+            bail!(
+                "crashed while starting.\nLog: {}\n{}",
+                self.log.display(),
+                fsutil::tail_lines(&self.log, 25)
+            );
         }
         if self.steam_running {
             return Ok("Steam is running. The first start can take a minute before its window appears.".into());
@@ -156,6 +165,14 @@ impl Finished {
             fsutil::tail_lines(&self.log, 25)
         )
     }
+}
+
+/// True if Wine wrote a crash report ("wine: Unhandled page fault ...",
+/// "wine: Unhandled exception ...") into a program's log.
+fn log_shows_crash(log: &Path) -> bool {
+    std::fs::read(log).is_ok_and(|b| {
+        String::from_utf8_lossy(&b).contains("wine: Unhandled ")
+    })
 }
 
 /// Is a steam.exe process running? (Wine programs show up under their .exe name.)
@@ -191,14 +208,17 @@ pub fn run(
             std::thread::sleep(Duration::from_secs(2));
             continue;
         }
+        // A failed exit with Wine's crash report in the log is a crash, even
+        // if some other steam.exe (another bottle, another Wine) is running.
+        let crashed = !killed && !status.success() && log_shows_crash(&log);
         // steam.exe often hands over to a restarted or already running Steam
         // and exits (with 0 or an error code) while Steam keeps running.
-        let steam_running = !killed && steam && {
+        let steam_running = !killed && !crashed && steam && {
             // Give a restarted Steam a moment to show up.
             std::thread::sleep(Duration::from_secs(3));
             steam_running()
         };
-        return Ok(Finished { status, log, steam_running, killed });
+        return Ok(Finished { status, log, steam_running, killed, crashed });
     }
 }
 

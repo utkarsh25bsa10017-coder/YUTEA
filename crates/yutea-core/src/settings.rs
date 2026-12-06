@@ -50,7 +50,14 @@ pub struct Settings {
     pub hud_enabled: bool,
     /// Local Mac folder for game downloads, mapped as X: in new bottles.
     pub library_dir: PathBuf,
+    /// Which default Wine these settings were last migrated to; see
+    /// [`WINE_GENERATION`].
+    pub wine_generation: u32,
 }
+
+/// 2 = Wine Staging. Generation 1 used Gcenx's Game Porting Toolkit Wine,
+/// whose bcrypt.dll crashes current Steam clients on start-up.
+pub const WINE_GENERATION: u32 = 2;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -63,6 +70,7 @@ impl Default for Settings {
             hud_corner: HudCorner::TopRight,
             hud_enabled: false,
             library_dir: paths::default_library_dir(),
+            wine_generation: 0,
         }
     }
 }
@@ -91,6 +99,16 @@ impl Settings {
     /// Fill in missing component paths. Returns true if anything changed.
     pub fn autodetect(&mut self) -> bool {
         let mut changed = false;
+        // One time: leave the Game Porting Toolkit Wine (Steam crashes in it)
+        // so setup picks or downloads Wine Staging. A GPTK Wine chosen by
+        // hand later on is kept.
+        if self.wine_generation < WINE_GENERATION {
+            if self.wine_root.as_ref().is_some_and(|w| components::wine_has_d3dmetal(w)) {
+                self.wine_root = None;
+            }
+            self.wine_generation = WINE_GENERATION;
+            changed = true;
+        }
         if self
             .wine_root
             .as_ref()

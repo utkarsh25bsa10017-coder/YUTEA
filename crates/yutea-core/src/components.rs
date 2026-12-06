@@ -144,18 +144,19 @@ pub fn import(kind: Component, picked: &Path) -> Result<PathBuf> {
     Ok(dst)
 }
 
-/// Find an installed Wine build: `Game Porting Toolkit.app` or any `Wine*.app`
-/// in /Applications or ~/Applications (Gcenx's builds),
-/// YUTEA's own copy, or a `wine64`/`wine` command on the PATH (Homebrew).
+/// Find an installed Wine build: any `Wine*.app` in /Applications or
+/// ~/Applications (Gcenx's builds), YUTEA's own copy, or a `wine64`/`wine`
+/// command on the PATH (Homebrew). The Game Porting Toolkit Wine is never
+/// picked automatically: current Steam crashes in it (its bcrypt.dll).
 pub fn detect_wine() -> Option<PathBuf> {
     detect_wine_all().into_iter().next()
 }
 
-/// Every Wine runtime found, best first (game-tuned builds before stock Wine).
+/// Every Wine runtime found, best first (Wine Staging, then the others).
 pub fn detect_wine_all() -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = Vec::new();
     let mut push = |p: PathBuf| {
-        if is_valid(Component::Wine, &p) && !found.contains(&p) {
+        if is_valid(Component::Wine, &p) && !wine_has_d3dmetal(&p) && !found.contains(&p) {
             found.push(p);
         }
     };
@@ -174,20 +175,21 @@ pub fn detect_wine_all() -> Vec<PathBuf> {
                 p.extension().is_some_and(|e| e == "app")
                     && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
                         let n = n.to_lowercase();
-                        n.starts_with("wine") || n.starts_with("game porting toolkit")
+                        n.starts_with("wine")
                     })
             })
             .collect();
-        // Prefer the game-tuned builds: Apple's Game Porting Toolkit Wine,
-        // then Wine Crossover, then stock Wine.
+        // Newest Wine first: Staging, Devel, Crossover, then Stable.
         bundles.sort_by_key(|p| {
-            let n = p.to_string_lossy().to_lowercase();
-            if n.contains("game porting toolkit") {
+            let n = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+            if n.contains("staging") {
                 0
-            } else if n.contains("crossover") {
+            } else if n.contains("devel") {
                 1
-            } else {
+            } else if n.contains("crossover") {
                 2
+            } else {
+                3
             }
         });
         for b in bundles {

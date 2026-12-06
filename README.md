@@ -63,7 +63,7 @@ and the **macOS** version.
 
 | Your Mac | GTA V Legacy (DX11) | GTA V Enhanced (DX12) | RDR2 (DX12) |
 |---|---|---|---|
-| Apple Silicon, macOS 14 Sonoma or newer | ✅ D3DMetal | ✅ D3DMetal | ✅ D3DMetal |
+| Apple Silicon, macOS 14 Sonoma or newer | ✅ DXMT | ⚠️ D3DMetal (see Step 4) | ⚠️ D3DMetal (see Step 4) |
 | Apple Silicon, macOS 13 Ventura | ✅ DXVK | ❌ | ❌ |
 | Intel Mac, macOS 13+ | ⚠️ DXVK (needs a strong GPU) | ❌ | ❌ |
 
@@ -98,8 +98,10 @@ Check it worked: `cargo --version` should print a version number.
 git clone https://github.com/utkarsh25bsa10017-coder/YUTEA.git ~/YUTEA-source
 cd ~/YUTEA-source
 scripts/bundle-macos.sh
-cp -R dist/YUTEA.app /Applications/
+rm -rf /Applications/YUTEA.app && mv dist/YUTEA.app /Applications/
 ```
+Use `mv`, not `cp`: a copy left in `dist/` shows up as a second YUTEA in
+Launchpad and Spotlight.
 The source code goes in `~/YUTEA-source`. Keep it out of `~/YUTEA`, which is the
 folder Steam downloads your games into.
 
@@ -108,11 +110,12 @@ If it stops with `error[...]` lines, copy the whole output and report it.
 
 ### Step 4 — D3DMetal (nothing to do in most cases)
 
-DirectX 12 games (GTA V Enhanced, RDR2) need Apple's **D3DMetal**. On Apple
-Silicon with macOS 14+, the *Game Porting Toolkit Wine* that YUTEA downloads in
-Step 5 already includes it, so you can skip this step.
+GTA V Legacy (DirectX 11) uses **DXMT** and needs nothing here.
 
-Only if you use a different Wine build, or want a newer D3DMetal from Apple:
+DirectX 12 games (GTA V Enhanced, RDR2) need Apple's **D3DMetal**. YUTEA uses
+*Wine Staging*, which doesn't include it. (It used to use the Game Porting
+Toolkit Wine, which does, but current Steam crashes on start-up in that Wine.)
+D3DMetal from Apple's download on top of Wine Staging is not tested yet. To try it:
 1. Go to https://developer.apple.com/games/ and sign in with your Apple ID (free).
 2. Download **Game Porting Toolkit**. Leave the `.dmg` file in your **Downloads**
    folder. You don't have to open it.
@@ -124,11 +127,9 @@ Settings → **Privacy & Security** → scroll down → **Open Anyway**.
 
 On first launch YUTEA sets itself up. The status bar shows what it's doing:
 - installs **Rosetta 2** if needed (macOS may ask for your password)
-- finds Wine, or downloads it (*Game Porting Toolkit Wine* on macOS 14+, *Wine
-  Stable* on Ventura, about 250 MB)
+- finds Wine, or downloads *Wine Staging* (about 250 MB)
 - downloads **DXVK** and **DXMT**
-- turns on **D3DMetal** (built into the Game Porting Toolkit Wine, or imported
-  from a Game Porting Toolkit `.dmg` in Downloads)
+- turns on **D3DMetal** if a Game Porting Toolkit `.dmg` is in Downloads
 - creates the `~/YUTEA` game folder and saves the preferences
 
 Wait for **✔ Setting up YUTEA: all components ready**. To see each step, click
@@ -220,8 +221,9 @@ scripts/update.sh
 ```
 
 `scripts/update.sh` quits YUTEA, pulls the latest code, rebuilds and replaces
-`/Applications/YUTEA.app`, then opens it. Your bottles, settings and games are
-not touched. (After this first time, just `cd ~/YUTEA-source && scripts/update.sh`.)
+`/Applications/YUTEA.app`, then opens it. It also moves any other copy of the
+YUTEA app to the Trash, so only one YUTEA is left. Your bottles, settings and
+games are not touched.
 
 ## Recommended in-game settings
 

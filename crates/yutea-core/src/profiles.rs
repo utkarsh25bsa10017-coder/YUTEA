@@ -29,8 +29,8 @@ static PROFILES: [GameProfile; 5] = [
     GameProfile {
         id: "gta5-legacy",
         name: "GTA V (Legacy, DirectX 11)",
-        summary: "D3DMetal on Sonoma+; DXVK on Ventura or Intel Macs.",
-        backend: Backend::D3DMetal,
+        summary: "DXMT on Sonoma+; DXVK on Ventura or Intel Macs.",
+        backend: Backend::Dxmt,
         windows: WindowsVersion::Win10,
         msync: true,
         esync: false,

@@ -154,11 +154,11 @@ source "$HOME/.cargo/env"</pre>
         <pre><button class="copy">Copy</button>git clone https://github.com/utkarsh25bsa10017-coder/YUTEA.git ~/YUTEA-source
 cd ~/YUTEA-source
 scripts/bundle-macos.sh
-cp -R dist/YUTEA.app /Applications/</pre>
+rm -rf /Applications/YUTEA.app &amp;&amp; mv dist/YUTEA.app /Applications/</pre>
       </div></div>
       <div class="step"><div>
-        <h3>Get D3DMetal (Apple Silicon + macOS 14)</h3>
-        <p>Nothing to do: the Game Porting Toolkit Wine that YUTEA downloads already includes it. Using another Wine? Download <b>Game Porting Toolkit</b> from <a href="https://developer.apple.com/games/">developer.apple.com/games</a> and leave the .dmg in Downloads. YUTEA imports it automatically.</p>
+        <h3>DirectX 12 games: D3DMetal (optional)</h3>
+        <p>GTA V Legacy runs on DXMT and needs nothing here. For DirectX 12 games, download <b>Game Porting Toolkit</b> from <a href="https://developer.apple.com/games/">developer.apple.com/games</a> and leave the .dmg in Downloads. YUTEA imports it automatically (not yet tested with Wine Staging).</p>
       </div></div>
       <div class="step"><div>
         <h3>Open YUTEA and play</h3>

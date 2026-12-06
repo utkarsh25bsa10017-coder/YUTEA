@@ -65,5 +65,5 @@ fi
 codesign --force --deep --sign - "$APP"
 echo
 echo "Built $APP"
-echo "Move it to /Applications:  cp -R \"$APP\" /Applications/"
-echo "Command-line tool:         $APP/Contents/MacOS/yutea --help"
+echo "Move it to /Applications:  rm -rf /Applications/YUTEA.app && mv \"$APP\" /Applications/"
+echo "Command-line tool:         /Applications/YUTEA.app/Contents/MacOS/yutea --help"
