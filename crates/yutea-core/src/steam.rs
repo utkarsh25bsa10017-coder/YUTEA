@@ -149,6 +149,15 @@ fn mode_signature(mode: SteamMode, ctx: &WineCtx) -> String {
     format!("{}\n{}\n", mode.id(), ctx.runtime.root.display())
 }
 
+/// How YUTEA last started Steam in this bottle (window mode if unknown).
+/// Steam has to be stopped with the same Wine it was started with.
+fn started_mode(b: &Bottle) -> SteamMode {
+    match std::fs::read_to_string(mode_file(b)) {
+        Ok(t) if t.lines().next() == Some(SteamMode::Game.id()) => SteamMode::Game,
+        _ => SteamMode::Window,
+    }
+}
+
 /// Forget how Steam was started (it is no longer running).
 pub fn clear_mode(b: &Bottle) {
     let _ = std::fs::remove_file(mode_file(b));
@@ -286,7 +295,7 @@ pub fn prepare_start(s: &Settings, sys: &SystemInfo, b: &Bottle, mode: SteamMode
 /// saves its state and doesn't leave a broken cache. If it hasn't closed after
 /// 30 seconds, every program in the bottle is stopped.
 pub fn shutdown(s: &Settings, sys: &SystemInfo, b: &Bottle) -> Result<()> {
-    let ctx = context(s, sys, b, SteamMode::Window)?;
+    let ctx = context(s, sys, b, started_mode(b))?;
     if !is_installed(b) || !running_here(&ctx) {
         clear_mode(b);
         return Ok(());
@@ -325,11 +334,12 @@ pub fn shutdown(s: &Settings, sys: &SystemInfo, b: &Bottle) -> Result<()> {
 
 /// Stop everything in a bottle: Steam first, properly, then the rest.
 pub fn stop_bottle(s: &Settings, sys: &SystemInfo, b: &Bottle) -> Result<()> {
+    let mode = started_mode(b);
     if is_installed(b) {
         let _ = shutdown(s, sys, b);
     }
     clear_mode(b);
-    context(s, sys, b, SteamMode::Window)?.kill_all()
+    context(s, sys, b, mode)?.kill_all()
 }
 
 #[cfg(test)]
@@ -346,6 +356,19 @@ mod tests {
         assert_eq!(SteamMode::for_args(&args(&["-cef-disable-gpu"])), SteamMode::Window);
         assert_eq!(SteamMode::for_args(&args(&["-applaunch", "271590"])), SteamMode::Game);
         assert_eq!(SteamMode::for_args(&args(&["steam://rungameid/271590"])), SteamMode::Game);
+    }
+
+    #[test]
+    fn remembers_started_mode() {
+        let dir = std::env::temp_dir().join(format!("yutea-mode-{}", std::process::id()));
+        let b = Bottle { dir: dir.clone(), config: Default::default() };
+        assert_eq!(started_mode(&b), SteamMode::Window);
+        std::fs::create_dir_all(b.state_dir()).unwrap();
+        std::fs::write(mode_file(&b), "game\n/rt\n").unwrap();
+        assert_eq!(started_mode(&b), SteamMode::Game);
+        clear_mode(&b);
+        assert_eq!(started_mode(&b), SteamMode::Window);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -193,7 +193,9 @@ impl Finished {
             );
         }
         if self.steam_running {
-            return Ok("Steam is running. The first start can take a minute before its window appears.".into());
+            return Ok("Steam is running. The first start can take a minute before its window appears. \
+                        Closing Steam's window only hides it: to quit, use Steam → Exit or Quit on its card."
+                .into());
         }
         if self.status.success() {
             return Ok("closed".into());

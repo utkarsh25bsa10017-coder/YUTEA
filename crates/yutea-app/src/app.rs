@@ -44,6 +44,7 @@ pub enum BottleAction {
     OpenC,
     RunCommand,
     InstallSteam,
+    QuitSteam,
     Reboot,
     KillAll,
     Rename,
@@ -245,6 +246,12 @@ impl YuteaApp {
                 self.tasks.spawn(ctx, format!("Installing Steam in {name}"), move || {
                     steam::install(&s, &sys, &mut b)?;
                     Ok(Done::msg("installed. Launch it from Launchers."))
+                });
+            }
+            BottleAction::QuitSteam => {
+                self.tasks.spawn(ctx, format!("Quitting Steam in {name}"), move || {
+                    steam::shutdown(&s, &sys, &b)?;
+                    Ok(Done::msg("Steam closed"))
                 });
             }
             BottleAction::Reboot => {

@@ -8,12 +8,17 @@ enum CardAction {
     Launch(Launcher),
     Edit(Launcher),
     ExportApp(Launcher),
+    QuitSteam,
     Delete(String),
 }
 
 fn menu_items(ui: &mut egui::Ui, l: &Launcher, out: &mut Option<CardAction>) {
     if ui.button("▶ Launch").clicked() {
         *out = Some(CardAction::Launch(l.clone()));
+        ui.close_menu();
+    }
+    if launcher::is_steam(&l.command) && ui.button("■ Quit Steam").clicked() {
+        *out = Some(CardAction::QuitSteam);
         ui.close_menu();
     }
     if ui.button("✏ Edit…").clicked() {
@@ -85,6 +90,16 @@ impl YuteaApp {
                             if ui.add(launch).clicked() {
                                 out = Some(CardAction::Launch(l.clone()));
                             }
+                            // Closing Steam's window only hides it (as on Windows),
+                            // so Steam keeps running and can show itself again.
+                            if launcher::is_steam(&l.command)
+                                && ui
+                                    .button("■ Quit")
+                                    .on_hover_text("Quit Steam properly. Closing its window only hides it, and Steam keeps running.")
+                                    .clicked()
+                            {
+                                out = Some(CardAction::QuitSteam);
+                            }
                             ui.menu_button("⋯", |ui| menu_items(ui, l, &mut out));
                         });
                     });
@@ -113,6 +128,7 @@ impl YuteaApp {
                     Err(e) => self.tasks.note(false, format!("✖ {e:#}")),
                 }
             }
+            Some(CardAction::QuitSteam) => self.act(&ctx, idx, BottleAction::QuitSteam),
             Some(CardAction::Delete(id)) => {
                 self.bottles[idx].config.launchers.retain(|l| l.id != id);
                 self.save_bottle(idx);
