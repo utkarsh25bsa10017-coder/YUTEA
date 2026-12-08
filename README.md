@@ -171,7 +171,11 @@ card restarts Steam hidden on the bottle's graphics backend (DXMT, D3DMetal…),
 because games started by Steam use Steam's Wine. So start games from YUTEA's game
 cards, not from Steam's **Play** button. Before each start YUTEA clears Steam's
 browser cache, and **Kill All** asks Steam to close properly before stopping
-anything.
+anything. If a crashed Steam left pieces behind (its window helper, or a program
+held by Wine's crash handler), YUTEA stops the whole bottle instead, by force if
+needed, so the next start is clean. Wine's crash dialog is turned off in every
+bottle (crashes are still written to the logs), and Steam's "Run Steam when my
+computer starts" entry is removed, because YUTEA starts Steam itself.
 
 ### Step 8 — Make Steam download to your Mac's YUTEA folder
 
@@ -260,7 +264,8 @@ Most problems show up in the bottle's **Logs** tab. Open the newest log first.
 | Setup failed / Wine not found | Check your internet connection, then **⚙ Components → ⟳ Set up everything automatically**. Details are in **History**. Manual alternative: `brew install --cask gcenx/wine/game-porting-toolkit` (macOS 14+) or `brew install --cask gcenx/wine/wine-stable` (Ventura), then Wine runtime → Auto-detect |
 | D3DMetal is greyed out | The reason is shown in the list: needs Apple Silicon, macOS 14+, and D3DMetal set up (**⚙ Components → D3DMetal → Auto-detect**) |
 | Wine says "bad CPU type" | Install Rosetta 2 (Step 2) |
-| Steam window is black or blank | Wait a minute on the first start. Otherwise **⏹ Kill All** (it closes Steam properly and its cache is cleared on the next start), then launch the **Steam** card again |
+| Steam window is black or blank | Wait a minute on the first start. Otherwise **⏹ Kill All** (it closes Steam, and anything a crash left behind, and its cache is cleared on the next start), then launch the **Steam** card again |
+| Steam or the Wine debugger won't close / Steam keeps reopening | **⏹ Kill All**. It stops every program in the bottle, whichever Wine started it |
 | Game doesn't start | **⏹ Kill All**, launch again. Then try another backend in **Settings → Graphics backend** (D3DMetal ↔ DXMT/DXVK for DX11 games) |
 | Game was working, now crashes after changing settings | **Bottle Actions → Re-apply Settings**, then **Rebuild graphics runtimes** |
 | Low FPS | Lower the resolution, keep High Resolution Mode **off**, keep MSync **on**, close other apps. Watch GPU % in the HUD |

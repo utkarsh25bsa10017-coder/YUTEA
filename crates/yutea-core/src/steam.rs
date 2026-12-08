@@ -10,6 +10,12 @@ use std::time::{Duration, Instant};
 pub const SETUP_URL: &str = "https://cdn.cloudflare.steamstatic.com/client/installer/SteamSetup.exe";
 pub const STEAM_EXE: &str = r"C:\Program Files (x86)\Steam\steam.exe";
 
+/// The value Steam adds to the bottle's "run at startup" list ("Run Steam
+/// when my computer starts"). Wine runs that list when the bottle boots the
+/// Windows way (`wineboot`), which would start Steam hidden on whatever Wine
+/// booted it. YUTEA starts Steam itself, so it removes the entry.
+pub const AUTOSTART: &str = "Steam";
+
 pub fn steam_dir(b: &Bottle) -> PathBuf {
     b.drive_c().join("Program Files (x86)/Steam")
 }
@@ -43,6 +49,7 @@ pub fn install(s: &Settings, sys: &SystemInfo, b: &mut Bottle) -> Result<()> {
     let ctx = wine::context(s, sys, b)?;
     ctx.run_wait("steam-setup", [setup.into_os_string(), "/S".into()])?;
     ctx.wait_idle();
+    ctx.remove_autostart(AUTOSTART);
     if !is_installed(b) {
         bail!("Steam's installer finished but steam.exe is missing. Check the bottle's logs.");
     }
@@ -140,6 +147,13 @@ pub fn context(s: &Settings, sys: &SystemInfo, b: &Bottle, mode: SteamMode) -> R
     wine::steam_context(s, sys, b, mode == SteamMode::Game)
 }
 
+/// The Wine setup to stop Steam with: the one it was started with, or the
+/// window-mode one if that can't be set up any more (stopping works by
+/// bottle, whichever Wine runs it).
+fn stop_context(s: &Settings, sys: &SystemInfo, b: &Bottle) -> Result<WineCtx> {
+    context(s, sys, b, started_mode(b)).or_else(|_| context(s, sys, b, SteamMode::Window))
+}
+
 /// File recording how YUTEA last started Steam in this bottle.
 fn mode_file(b: &Bottle) -> PathBuf {
     b.state_dir().join("steam-mode")
@@ -223,16 +237,49 @@ fn lists(tasks: &str, exe: &str) -> bool {
     tasks.lines().any(|l| l.trim_start().starts_with(exe))
 }
 
-/// Is Steam (or its window helper) running in this bottle?
-fn running_here(ctx: &WineCtx) -> bool {
+/// Steam in one bottle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SteamState {
+    Stopped,
+    Running,
+    /// Pieces of a Steam that crashed or was force-quit: its window helper
+    /// without steam.exe, or a program held by Wine's crash handler. A new
+    /// Steam would hand over to them and show a black window, and
+    /// `steam.exe -shutdown` would start a new Steam instead of closing one.
+    Leftovers,
+}
+
+fn state_of(images: &[String]) -> SteamState {
+    let has = |exe: &str| images.iter().any(|i| i == exe);
+    if has("winedbg.exe") || (!has("steam.exe") && (has("steamwebhelper.exe") || has("steamerrorreporter.exe"))) {
+        SteamState::Leftovers
+    } else if has("steam.exe") {
+        SteamState::Running
+    } else {
+        SteamState::Stopped
+    }
+}
+
+fn state(ctx: &WineCtx) -> SteamState {
+    if let Some(procs) = wine::prefix_processes(&ctx.prefix) {
+        let images: Vec<String> = procs.into_iter().map(|p| p.image).collect();
+        return state_of(&images);
+    }
+    // This Mac doesn't show which bottle a process belongs to: ask Wine.
     if !running() && !pgrep(r"steamwebhelper\.exe") {
-        return false;
+        return SteamState::Stopped;
     }
     match tasks(ctx) {
-        Some(t) => lists(&t, "steam.exe") || lists(&t, "steamwebhelper.exe"),
+        Some(t) if lists(&t, "steam.exe") || lists(&t, "steamwebhelper.exe") => SteamState::Running,
+        Some(_) => SteamState::Stopped,
         // Can't tell which bottle: assume this one.
-        None => true,
+        None => SteamState::Running,
     }
+}
+
+/// Is Steam (or what is left of it) running in this bottle?
+fn running_here(ctx: &WineCtx) -> bool {
+    state(ctx) != SteamState::Stopped
 }
 
 /// True once someone has signed in to Steam in this bottle with
@@ -275,16 +322,26 @@ pub fn clear_web_cache(b: &Bottle) {
 /// - Steam running here another way (or started outside YUTEA): it is closed
 ///   properly first, because the running Steam decides which Wine its window
 ///   and its games use.
-/// - Before every fresh start, Steam's browser cache is cleared.
+/// - Leftovers of a crashed or force-quit Steam: the bottle is stopped.
+/// - Before every fresh start, Steam is taken out of the bottle's startup
+///   list and its browser cache is cleared.
 pub fn prepare_start(s: &Settings, sys: &SystemInfo, b: &Bottle, mode: SteamMode) -> Result<WineCtx> {
     let ctx = context(s, sys, b, mode)?;
     let want = mode_signature(mode, &ctx);
-    if running_here(&ctx) {
-        if std::fs::read_to_string(mode_file(b)).ok().as_deref() == Some(want.as_str()) {
-            return Ok(ctx);
+    match state(&ctx) {
+        SteamState::Running => {
+            if std::fs::read_to_string(mode_file(b)).ok().as_deref() == Some(want.as_str()) {
+                return Ok(ctx);
+            }
+            shutdown(s, sys, b)?;
         }
-        shutdown(s, sys, b)?;
+        SteamState::Leftovers => {
+            ctx.kill_all()?;
+            clear_mode(b);
+        }
+        SteamState::Stopped => {}
     }
+    ctx.remove_autostart(AUTOSTART);
     clear_web_cache(b);
     std::fs::create_dir_all(b.state_dir())?;
     std::fs::write(mode_file(b), want)?;
@@ -293,12 +350,29 @@ pub fn prepare_start(s: &Settings, sys: &SystemInfo, b: &Bottle, mode: SteamMode
 
 /// Close Steam in this bottle the way Steam closes itself (`-shutdown`), so it
 /// saves its state and doesn't leave a broken cache. If it hasn't closed after
-/// 30 seconds, every program in the bottle is stopped.
+/// 30 seconds, or only leftovers of a crashed Steam are running, every
+/// program in the bottle is stopped. Steam is also taken out of the bottle's
+/// startup list, so it doesn't come back by itself.
 pub fn shutdown(s: &Settings, sys: &SystemInfo, b: &Bottle) -> Result<()> {
-    let ctx = context(s, sys, b, started_mode(b))?;
-    if !is_installed(b) || !running_here(&ctx) {
+    let ctx = stop_context(s, sys, b)?;
+    if !is_installed(b) {
         clear_mode(b);
         return Ok(());
+    }
+    match state(&ctx) {
+        SteamState::Stopped => {
+            ctx.remove_autostart(AUTOSTART);
+            clear_mode(b);
+            return Ok(());
+        }
+        SteamState::Leftovers => {
+            ctx.kill_all()?;
+            ctx.remove_autostart(AUTOSTART);
+            clear_mode(b);
+            return Ok(());
+        }
+        // While Steam runs, the bottle is up, so this can't start anything.
+        SteamState::Running => ctx.remove_autostart(AUTOSTART),
     }
     let mut asker = ctx
         .wine([STEAM_EXE, "-shutdown"])
@@ -327,19 +401,24 @@ pub fn shutdown(s: &Settings, sys: &SystemInfo, b: &Bottle) -> Result<()> {
     }
     if !closed {
         ctx.kill_all()?;
+        ctx.remove_autostart(AUTOSTART);
     }
     clear_mode(b);
     Ok(())
 }
 
-/// Stop everything in a bottle: Steam first, properly, then the rest.
+/// Stop everything in a bottle: Steam first, properly, then the rest (by
+/// force if needed, whichever Wine runs it).
 pub fn stop_bottle(s: &Settings, sys: &SystemInfo, b: &Bottle) -> Result<()> {
-    let mode = started_mode(b);
+    let ctx = stop_context(s, sys, b)?;
     if is_installed(b) {
         let _ = shutdown(s, sys, b);
     }
     clear_mode(b);
-    context(s, sys, b, mode)?.kill_all()
+    ctx.kill_all()?;
+    // Everything is stopped now, so the startup list can be edited directly.
+    ctx.remove_autostart(AUTOSTART);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -377,6 +456,17 @@ mod tests {
         assert!(remembers_login(on));
         assert!(!remembers_login(&on.replace("\"1\"", "\"0\"")));
         assert!(!remembers_login(""));
+    }
+
+    #[test]
+    fn tells_steam_state() {
+        let st = |a: &[&str]| state_of(&args(a));
+        assert_eq!(st(&[]), SteamState::Stopped);
+        assert_eq!(st(&["", "services.exe", "explorer.exe"]), SteamState::Stopped);
+        assert_eq!(st(&["steam.exe", "steamwebhelper.exe"]), SteamState::Running);
+        assert_eq!(st(&["steamwebhelper.exe", "explorer.exe"]), SteamState::Leftovers);
+        assert_eq!(st(&["steam.exe", "winedbg.exe"]), SteamState::Leftovers);
+        assert_eq!(st(&["gta5.exe", "winedbg.exe"]), SteamState::Leftovers);
     }
 
     #[test]
