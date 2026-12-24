@@ -19,5 +19,5 @@ pub fn section(ui: &mut egui::Ui, title: &str) {
 
 /// Small grey explanation text.
 pub fn hint(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).small().weak());
+    ui.label(RichText::new(text).small().color(crate::theme::MUTED));
 }

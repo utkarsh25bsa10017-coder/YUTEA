@@ -1,6 +1,6 @@
 //! Graphics backends: how DirectX calls from Windows games reach the Mac GPU.
 
-use crate::{bottle::Bottle, components, components::Component, settings::Settings, system::SystemInfo};
+use crate::{bottle::Bottle, components, components::Component, runtime, settings::Settings, system::SystemInfo};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -46,8 +46,8 @@ impl Backend {
     pub fn description(self) -> &'static str {
         match self {
             Backend::Auto => "Uses the game profile's backend, otherwise the fastest one available on this Mac.",
-            Backend::D3DMetal => "Apple's Game Porting Toolkit. DirectX 11 and 12. Best for GTA V and RDR2. Apple Silicon + macOS 14 or newer.",
-            Backend::Dxmt => "Metal-native DirectX 10/11. Fast for DX11 games. macOS 14 or newer.",
+            Backend::D3DMetal => "Apple's Game Porting Toolkit, for DirectX 12 games. Needs Apple Silicon, macOS 14 and a Wine made for it. Not needed for GTA V Legacy.",
+            Backend::Dxmt => "Metal-native DirectX 10/11. Fastest for DirectX 11 games such as GTA V Legacy. macOS 14 or newer.",
             Backend::Dxvk => "DirectX 9/10/11 through Vulkan (MoltenVK). Works on Ventura and Intel Macs.",
             Backend::WineD3D => "Wine's own OpenGL renderer. Works everywhere, slowest. No DirectX 12.",
         }
@@ -64,6 +64,8 @@ impl Backend {
                     Err("needs macOS 14 Sonoma or newer".into())
                 } else if !components::ok(Component::Gptk, s) {
                     Err("Game Porting Toolkit not set up".into())
+                } else if !s.wine_root.as_ref().is_some_and(|w| runtime::features(w).d3dmetal) {
+                    Err("doesn't work with this Wine version".into())
                 } else {
                     Ok(())
                 }

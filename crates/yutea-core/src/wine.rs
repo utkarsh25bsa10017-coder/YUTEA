@@ -116,36 +116,6 @@ fn join_overrides(overrides: &BTreeMap<String, String>) -> String {
         .join(";")
 }
 
-/// Wine setup for Steam.
-///
-/// `game == true`: Steam is started to launch a game, which inherits Steam's
-/// Wine, so it gets the bottle's full setup ([`context`]).
-///
-/// `game == false`: Steam's own window. That only drew on the Mac with the
-/// user's plain Wine (no DXMT/D3DMetal copy) and nothing but WINEPREFIX set,
-/// so that is all it gets: Wine's built-in DirectX, no sync tweaks, no HUD,
-/// no custom variables.
-pub fn steam_context(s: &Settings, sys: &SystemInfo, b: &Bottle, game: bool) -> Result<WineCtx> {
-    if game {
-        return context(s, sys, b);
-    }
-    let backend = Backend::WineD3D;
-    let runtime = runtime::for_backend(s, backend)?;
-    let mut env = BTreeMap::new();
-    env.insert("WINEPREFIX".to_string(), b.dir.to_string_lossy().into_owned());
-    env.insert("WINEDEBUG".to_string(), debug_channels(b).to_string());
-    // Bottles on DXVK keep DXVK's DLLs in system32: use Wine's own instead.
-    let overrides: BTreeMap<String, String> = backend.dll_overrides().into_iter().collect();
-    env.insert("WINEDLLOVERRIDES".to_string(), join_overrides(&overrides));
-    Ok(WineCtx {
-        runtime,
-        prefix: b.dir.clone(),
-        backend,
-        env,
-        logs: b.logs_dir(),
-    })
-}
-
 pub fn context(s: &Settings, sys: &SystemInfo, b: &Bottle) -> Result<WineCtx> {
     let backend = effective_backend(s, sys, b);
     if let Err(why) = backend.availability(s, sys) {
@@ -158,6 +128,22 @@ pub fn context(s: &Settings, sys: &SystemInfo, b: &Bottle) -> Result<WineCtx> {
         backend,
         env: environment(s, sys, b, backend),
         logs: b.logs_dir(),
+    })
+}
+
+/// A Wine setup for stopping programs. Stopping works by bottle, whichever
+/// graphics copy of Wine runs it, so the plain Wine will do when the bottle's
+/// own can't be set up.
+pub fn stop_context(s: &Settings, sys: &SystemInfo, b: &Bottle) -> Result<WineCtx> {
+    context(s, sys, b).or_else(|_| {
+        let backend = Backend::WineD3D;
+        Ok(WineCtx {
+            runtime: runtime::for_backend(s, backend)?,
+            prefix: b.dir.clone(),
+            backend,
+            env: environment(s, sys, b, backend),
+            logs: b.logs_dir(),
+        })
     })
 }
 
@@ -266,10 +252,11 @@ impl WineCtx {
 
 // ---- Wine processes of a bottle ---------------------------------------------
 //
-// Every Wine process YUTEA starts (and everything those start, including
-// wineserver and Windows child processes) carries WINEPREFIX=<bottle> in its
-// environment, so a bottle's processes can be found and stopped whichever
-// Wine build runs them.
+// Every process of a bottle, whichever Wine build runs it, shares memory with
+// the bottle's wineserver through a file in the server's folder. That folder
+// is named after the bottle folder's device and inode numbers:
+// /tmp/.wine-<uid>/server-<dev>-<inode>. (WINEPREFIX in a process's environment
+// is no use on the Mac: Wine overwrites it with the Windows command line.)
 
 /// A process running in a bottle.
 #[derive(Clone, Debug)]
@@ -280,17 +267,34 @@ pub struct WineProc {
     pub image: String,
 }
 
-/// The processes running in the bottle at `prefix`. None if this system
-/// doesn't let YUTEA read process environments.
+/// Name of the wineserver folder of the bottle at `prefix`.
+fn server_dir_name(prefix: &Path) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::metadata(prefix).ok()?;
+    Some(format!("server-{:x}-{:x}", m.dev(), m.ino()))
+}
+
+/// The processes running in the bottle at `prefix`. None if that can't be
+/// told.
 pub fn prefix_processes(prefix: &Path) -> Option<Vec<WineProc>> {
+    let Some(server) = server_dir_name(prefix) else {
+        return Some(Vec::new()); // no bottle folder, nothing running in it
+    };
     let me = std::process::id();
-    let procs = all_processes()?;
-    let needle = format!("WINEPREFIX={}", prefix.to_string_lossy().trim_end_matches('/'));
+    let candidates: Vec<(u32, String)> = all_processes()?
+        .into_iter()
+        .filter(|(pid, cmd)| *pid != me && !is_yutea(cmd) && looks_like_wine(cmd))
+        .collect();
+    if candidates.is_empty() {
+        return Some(Vec::new());
+    }
+    let pids: Vec<u32> = candidates.iter().map(|(p, _)| *p).collect();
+    let inside = pids_using(&pids, &server)?;
     Some(
-        procs
+        candidates
             .into_iter()
-            .filter(|(pid, cmd, env)| *pid != me && !is_yutea(cmd) && env_has_prefix(env, &needle))
-            .map(|(pid, cmd, _)| WineProc { pid, image: image_name(&cmd) })
+            .filter(|(pid, _)| inside.contains(pid))
+            .map(|(pid, cmd)| WineProc { pid, image: image_name(&cmd) })
             .collect(),
     )
 }
@@ -335,8 +339,7 @@ pub fn force_kill_prefix(prefix: &Path) {
 }
 
 /// The YUTEA app or command-line tool (never stopped as part of a bottle).
-/// Only the program itself is looked at: Wine processes started by YUTEA can
-/// carry YUTEA's path in their environment.
+/// Only the program itself is looked at, not its arguments.
 fn is_yutea(cmd: &str) -> bool {
     cmd.split_whitespace().next().is_some_and(|exe| {
         let exe = exe.to_lowercase();
@@ -345,15 +348,55 @@ fn is_yutea(cmd: &str) -> bool {
     })
 }
 
-/// Does an environment (`KEY=value` entries, separated by NUL or spaces)
-/// contain `needle` (`WINEPREFIX=<dir>`) for exactly that folder?
-fn env_has_prefix(env: &str, needle: &str) -> bool {
-    env.match_indices(needle).any(|(i, _)| {
-        let before = env[..i].chars().next_back();
-        let after = env[i + needle.len()..].chars().next();
-        matches!(before, None | Some(' ') | Some('\0'))
-            && matches!(after, None | Some(' ') | Some('\0') | Some('/'))
-    })
+/// Could this be a Wine process? (Checked further by [`pids_using`].)
+fn looks_like_wine(cmd: &str) -> bool {
+    let c = cmd.to_lowercase();
+    c.contains(".exe") || c.contains("wine")
+}
+
+/// Which of `pids` have a file open or mapped in a folder called `dir`.
+#[cfg(target_os = "linux")]
+fn pids_using(pids: &[u32], dir: &str) -> Option<Vec<u32>> {
+    let needle = format!("/{dir}/");
+    Some(
+        pids.iter()
+            .copied()
+            .filter(|p| std::fs::read_to_string(format!("/proc/{p}/maps")).is_ok_and(|m| m.contains(&needle)))
+            .collect(),
+    )
+}
+
+/// Which of `pids` have a file open or mapped in a folder called `dir`.
+#[cfg(not(target_os = "linux"))]
+fn pids_using(pids: &[u32], dir: &str) -> Option<Vec<u32>> {
+    let list = pids.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(",");
+    // lsof exits with an error when any of the processes is gone by now, so
+    // only its output counts.
+    let out = Command::new("/usr/sbin/lsof")
+        .args(["-nP", "-w", "-Fpn", "-p", &list])
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    Some(parse_lsof(&String::from_utf8_lossy(&out.stdout), dir))
+}
+
+/// Process ids in `lsof -Fpn` output (`p<pid>` lines, each followed by its
+/// `n<file>` lines) with a file in a folder called `dir`.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+fn parse_lsof(text: &str, dir: &str) -> Vec<u32> {
+    let (mid, end) = (format!("/{dir}/"), format!("/{dir}"));
+    let mut found = Vec::new();
+    let mut pid = None;
+    for line in text.lines() {
+        if let Some(p) = line.strip_prefix('p') {
+            pid = p.parse::<u32>().ok();
+        } else if let (Some(file), Some(p)) = (line.strip_prefix('n'), pid) {
+            if (file.contains(&mid) || file.ends_with(&end)) && !found.contains(&p) {
+                found.push(p);
+            }
+        }
+    }
+    found
 }
 
 /// The Windows program a Wine process runs: the first `.exe` in its command
@@ -368,47 +411,22 @@ pub fn image_name(cmd: &str) -> String {
     head[start..].trim().to_string()
 }
 
-/// (pid, command line, environment) of every process this user can see.
-#[cfg(target_os = "linux")]
-fn all_processes() -> Option<Vec<(u32, String, String)>> {
-    let mut out = Vec::new();
-    for e in std::fs::read_dir("/proc").ok()?.flatten() {
-        let Some(pid) = e.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else { continue };
-        let Ok(env) = std::fs::read(e.path().join("environ")) else { continue };
-        let cmd = std::fs::read(e.path().join("cmdline")).unwrap_or_default();
-        out.push((
-            pid,
-            String::from_utf8_lossy(&cmd).replace('\0', " "),
-            String::from_utf8_lossy(&env).into_owned(),
-        ));
-    }
-    Some(out)
-}
-
-/// (pid, command line, environment) of every process this user can see.
-/// macOS `ps -E` prints the environment after the command line, so both are
-/// returned together.
-#[cfg(not(target_os = "linux"))]
-fn all_processes() -> Option<Vec<(u32, String, String)>> {
+/// (pid, command line) of every process.
+fn all_processes() -> Option<Vec<(u32, String)>> {
     let out = Command::new("ps")
-        .args(["-axww", "-E", "-o", "pid=,command="])
+        .args(["-axww", "-o", "pid=,command="])
         .stderr(Stdio::null())
         .output()
         .ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let me = std::process::id();
-    let mut procs = Vec::new();
-    let mut env_visible = false;
-    for line in text.lines() {
-        let line = line.trim_start();
-        let (pid, rest) = line.split_once(' ').unwrap_or((line, ""));
-        let Ok(pid) = pid.parse::<u32>() else { continue };
-        if pid == me && (rest.contains(" PATH=") || rest.contains(" HOME=")) {
-            env_visible = true;
-        }
-        procs.push((pid, rest.to_string(), rest.to_string()));
-    }
-    env_visible.then_some(procs)
+    Some(
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|l| {
+                let (pid, cmd) = l.trim_start().split_once(' ')?;
+                Some((pid.parse().ok()?, cmd.trim_start().to_string()))
+            })
+            .collect(),
+    )
 }
 
 /// Build the Windows environment for a new bottle and apply its settings.
@@ -466,14 +484,13 @@ mod tests {
     }
 
     #[test]
-    fn matches_whole_prefix() {
-        let n = "WINEPREFIX=/Users/u/Library/Application Support/YUTEA/Bottles/rock";
-        let env = |p: &str| format!("HOME=/Users/u WINEPREFIX={p} WINEDEBUG=-all");
-        assert!(env_has_prefix(&env("/Users/u/Library/Application Support/YUTEA/Bottles/rock"), n));
-        assert!(env_has_prefix(&env("/Users/u/Library/Application Support/YUTEA/Bottles/rock/"), n));
-        assert!(!env_has_prefix(&env("/Users/u/Library/Application Support/YUTEA/Bottles/rockstar"), n));
-        assert!(env_has_prefix("A=1\0WINEPREFIX=/b\0", "WINEPREFIX=/b"));
-        assert!(!env_has_prefix("OLD_WINEPREFIX=/b", "WINEPREFIX=/b"));
+    fn finds_bottle_processes_in_lsof() {
+        let t = "p10\nn/private/tmp/.wine-501/server-100000f-7dc8e4/tmpmap-b1\nn/x\n\
+                 p11\nn/private/tmp/.wine-501/server-100000f-7dc8e45/tmpmap-b1\n\
+                 p12\nn/private/tmp/.wine-501/server-100000f-7dc8e4\nn/private/tmp/.wine-501/server-100000f-7dc8e4/lock\n\
+                 p13\nn/usr/lib/dyld\n";
+        assert_eq!(parse_lsof(t, "server-100000f-7dc8e4"), vec![10, 12]);
+        assert!(parse_lsof("", "server-1-2").is_empty());
     }
 
     #[test]

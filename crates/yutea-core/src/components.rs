@@ -44,10 +44,10 @@ impl Component {
     pub fn how_to_get(self) -> &'static str {
         match self {
             Component::Wine => {
-                "Install Wine in Terminal, then press Auto-detect:\n  macOS 14 or newer:  brew install --cask gcenx/wine/game-porting-toolkit\n  macOS 13 Ventura:   brew install --cask gcenx/wine/wine-stable\nOr press Choose folder… and pick the Wine .app."
+                "Install Wine in Terminal, then press Auto-detect:\n  brew install --cask gcenx/wine/wine-staging\nOr press Choose folder… and pick the Wine .app."
             }
             Component::Gptk => {
-                "The Game Porting Toolkit Wine (YUTEA downloads it on macOS 14+) already includes D3DMetal: press Auto-detect. With another Wine, download \"Game Porting Toolkit\" from developer.apple.com/games (free Apple ID), open the .dmg, then press Auto-detect or import its 'redist' folder."
+                "Optional: only DirectX 12 games (GTA V Enhanced, RDR2) use it. GTA V Legacy uses DXMT instead. With a Wine that supports it, download \"Game Porting Toolkit\" from developer.apple.com/games (free Apple ID), open the .dmg, then press Auto-detect."
             }
             Component::Dxvk => {
                 "Download a release from github.com/Gcenx/DXVK-macOS (the file WITHOUT \"builtin\" in its name), extract it, and import the folder that contains x64/ and x32/."

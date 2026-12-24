@@ -200,6 +200,12 @@ impl Bottle {
             bottle.config.id = crate::launcher::new_id();
             let _ = bottle.save();
         }
+        // GTA V cards made before BattlEye had to be turned off.
+        for l in &mut bottle.config.launchers {
+            if crate::launcher::is_steam(&l.command) && l.args.trim() == "-applaunch 271590" {
+                l.args = "-applaunch 271590 -nobattleye".into();
+            }
+        }
         Ok(bottle)
     }
 

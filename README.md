@@ -63,7 +63,7 @@ and the **macOS** version.
 
 | Your Mac | GTA V Legacy (DX11) | GTA V Enhanced (DX12) | RDR2 (DX12) |
 |---|---|---|---|
-| Apple Silicon, macOS 14 Sonoma or newer | ✅ DXMT | ⚠️ D3DMetal (see Step 4) | ⚠️ D3DMetal (see Step 4) |
+| Apple Silicon, macOS 14 Sonoma or newer | ✅ DXMT | ❌ (see Step 4) | ❌ (see Step 4) |
 | Apple Silicon, macOS 13 Ventura | ✅ DXVK | ❌ | ❌ |
 | Intel Mac, macOS 13+ | ⚠️ DXVK (needs a strong GPU) | ❌ | ❌ |
 
@@ -108,17 +108,14 @@ folder Steam downloads your games into.
 The first build takes a few minutes and ends with **"Built dist/YUTEA.app"**.
 If it stops with `error[...]` lines, copy the whole output and report it.
 
-### Step 4 — D3DMetal (nothing to do in most cases)
+### Step 4 — DirectX 12 games (not supported at the moment)
 
-GTA V Legacy (DirectX 11) uses **DXMT** and needs nothing here.
+GTA V **Legacy** (DirectX 11) uses **DXMT** and needs nothing here.
 
-DirectX 12 games (GTA V Enhanced, RDR2) need Apple's **D3DMetal**. YUTEA uses
-*Wine Staging*, which doesn't include it. (It used to use the Game Porting
-Toolkit Wine, which does, but current Steam crashes on start-up in that Wine.)
-D3DMetal from Apple's download on top of Wine Staging is not tested yet. To try it:
-1. Go to https://developer.apple.com/games/ and sign in with your Apple ID (free).
-2. Download **Game Porting Toolkit**. Leave the `.dmg` file in your **Downloads**
-   folder. You don't have to open it.
+DirectX 12 games (GTA V Enhanced, RDR2) need Apple's **D3DMetal**. It calls a
+part of Wine that Wine 11 removed, so it can't run on the Wine YUTEA uses. The
+older Game Porting Toolkit Wine has that part, but current Steam crashes in it.
+YUTEA only offers D3DMetal when the Wine you choose supports it.
 
 ### Step 5 — Open YUTEA (setup is automatic)
 
@@ -129,14 +126,10 @@ On first launch YUTEA sets itself up. The status bar shows what it's doing:
 - installs **Rosetta 2** if needed (macOS may ask for your password)
 - finds Wine, or downloads *Wine Staging* (about 250 MB)
 - downloads **DXVK** and **DXMT**
-- turns on **D3DMetal** if a Game Porting Toolkit `.dmg` is in Downloads
 - creates the `~/YUTEA` game folder and saves the preferences
 
 Wait for **✔ Setting up YUTEA: all components ready**. To see each step, click
 **History** in the bottom-right.
-
-D3DMetal shows as not set up? Click **⚙ Components → D3DMetal → Auto-detect**,
-or **⟳ Set up everything automatically**.
 
 ### Step 6 — Create a bottle for the game
 
@@ -165,15 +158,13 @@ turns solid (●).
 4. Steam updates itself the first time (this can take a while), then shows the
    sign-in window. Sign in with your Steam account and tick **Remember me**.
 
-How YUTEA starts Steam: the **Steam** card opens Steam's window on plain Wine
-with software drawing, which is the setup that draws Steam's window on a Mac. A **game**
-card restarts Steam hidden on the bottle's graphics backend (DXMT, D3DMetal…),
-because games started by Steam use Steam's Wine. So start games from YUTEA's game
-cards, not from Steam's **Play** button. Before each start YUTEA clears Steam's
-browser cache, and **Kill All** asks Steam to close properly before stopping
-anything. If a crashed Steam left pieces behind (its window helper, or a program
-held by Wine's crash handler), YUTEA stops the whole bottle instead, by force if
-needed, so the next start is clean. Wine's crash dialog is turned off in every
+How YUTEA starts Steam: on the bottle's graphics backend, because games started
+by Steam use Steam's Wine, and with a small fix that makes Steam's window draw on
+a Mac (`tools/steam-window-fix`). If you change the graphics settings, YUTEA
+restarts Steam the next time you launch it, unless a game is running. **Kill
+All** asks Steam to close properly before stopping anything. If a crashed Steam
+left pieces behind, YUTEA stops the whole bottle and clears Steam's browser
+cache, so the next start is clean. Wine's crash dialog is turned off in every
 bottle (crashes are still written to the logs), and Steam's "Run Steam when my
 computer starts" entry is removed, because YUTEA starts Steam itself.
 
@@ -204,10 +195,9 @@ press **Open Full Disk Access settings** and allow YUTEA.
 
 ### Step 10 — Play
 
-1. In YUTEA, go to **Launchers** and press **▶ Launch** on the game card
-   (**GTA V**, **GTA V Enhanced** or **Red Dead Redemption 2**). The card starts
-   the game through Steam, with Steam's window hidden. Don't use Steam's own
-   **Play** button: a game started there runs without the fast graphics backend.
+1. In YUTEA, go to **Launchers** and press **▶ Play** on the game card. Steam's
+   own **Play** button works too, but for GTA V add `-nobattleye` to the game's
+   launch options in Steam first (YUTEA's card already does).
 2. The first time, the **Rockstar Games Launcher** installs and asks you to
    sign in with a Rockstar account (free). After that the game starts.
 3. Set the graphics options below, then restart the game once.
@@ -262,13 +252,14 @@ Most problems show up in the bottle's **Logs** tab. Open the newest log first.
 | `cargo: command not found` | Step 2 again, then `source "$HOME/.cargo/env"` |
 | Build stops with `error[E…]` | Copy the full output and report it |
 | Setup failed / Wine not found | Check your internet connection, then **⚙ Components → ⟳ Set up everything automatically**. Details are in **History**. Manual alternative: `brew install --cask gcenx/wine/game-porting-toolkit` (macOS 14+) or `brew install --cask gcenx/wine/wine-stable` (Ventura), then Wine runtime → Auto-detect |
-| D3DMetal is greyed out | The reason is shown in the list: needs Apple Silicon, macOS 14+, and D3DMetal set up (**⚙ Components → D3DMetal → Auto-detect**) |
+| D3DMetal is greyed out | Expected: it can't run on the Wine YUTEA uses. GTA V Legacy doesn't need it (see Step 4) |
 | Wine says "bad CPU type" | Install Rosetta 2 (Step 2) |
-| Steam window is black or blank | Wait a minute on the first start. Otherwise **⏹ Kill All** (it closes Steam, and anything a crash left behind, and its cache is cleared on the next start), then launch the **Steam** card again |
+| Steam window is black or blank | Wait a minute on the first start. Otherwise **⏹ Kill All**, then launch the **Steam** card again. Always start Steam from YUTEA: it installs the fix that makes the window draw |
+| Two "wine" apps are running | Normal: one is Steam, the other is the part of Steam that draws its window. Both close with **Quit** |
 | Steam or the Wine debugger won't close / Steam keeps reopening | **⏹ Kill All**. It stops every program in the bottle, whichever Wine started it |
 | Game doesn't start | **⏹ Kill All**, launch again. Then try another backend in **Settings → Graphics backend** (D3DMetal ↔ DXMT/DXVK for DX11 games) |
 | Game was working, now crashes after changing settings | **Bottle Actions → Re-apply Settings**, then **Rebuild graphics runtimes** |
-| Low FPS | Lower the resolution, keep High Resolution Mode **off**, keep MSync **on**, close other apps. Watch GPU % in the HUD |
+| Low FPS | Lower the resolution, keep High Resolution Mode **off**, close other apps. Watch GPU % in the HUD |
 | Steam can't see drive X: | **Drives** tab: make sure X: is listed, press **Check access to all drives**, restart Steam |
 | HUD shortcut does nothing | Another app may use the same keys. Set a different one in ⚙ Components (e.g. `alt+F12`) |
 | Everything is stuck | **⏹ Kill All** in the toolbar. As a last resort, delete the bottle (Bottle Actions → Delete). Games on X: are kept |
@@ -362,6 +353,7 @@ args = "-applaunch 1174180"
 The app bundle contains `yutea` (`/Applications/YUTEA.app/Contents/MacOS/yutea`):
 
 ```bash
+yutea create Games --profile gta5-legacy --steam
 yutea list
 yutea launch --bottle Games --launcher "Red Dead Redemption 2"
 yutea run --bottle Games winecfg
@@ -377,6 +369,8 @@ crates/yutea-core   bottles, runtimes, backends, drives, Steam, profiles (no GUI
 crates/yutea-app    the Mac app (egui), HUD overlay, global shortcut
 crates/yutea-cli    the `yutea` command
 tools/yutea-icon    renders assets/logo.svg into the macOS app icon
+tools/steam-window-fix  makes Steam's window draw on the Mac (small Windows DLL)
+tools/metal-window  lets DXMT draw into windows of a normal Wine build (Mac library)
 assets/logo.svg     the logo
 docs/               the home page (GitHub Pages)
 scripts/            bundle-macos.sh, update.sh, get-components.sh

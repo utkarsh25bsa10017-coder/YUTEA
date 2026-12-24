@@ -18,6 +18,16 @@ enum Cmd {
     Setup,
     /// List bottles and their launchers.
     List,
+    /// Create a bottle, optionally with Steam in it.
+    Create {
+        name: String,
+        /// Game profile: gta5-legacy, gta5-enhanced, rdr2, steam or generic.
+        #[arg(long, default_value = "steam")]
+        profile: String,
+        /// Also install Steam.
+        #[arg(long)]
+        steam: bool,
+    },
     /// Start a saved launcher and wait for it to exit.
     Launch {
         #[arg(long)]
@@ -94,6 +104,19 @@ fn main() -> Result<()> {
                     println!("    {}  (id {})  {} {}", l.name, l.id, l.command, l.args);
                 }
             }
+        }
+        Cmd::Create { name, profile, steam } => {
+            let Some(p) = yutea_core::profiles::find(&profile) else {
+                bail!("no profile \"{profile}\"");
+            };
+            let mut b = Bottle::create(&name, p.windows, Some(p), &settings.library_dir)?;
+            println!("==> Setting up Windows");
+            wine::init_bottle(&settings, &sys, &b)?;
+            if steam {
+                println!("==> Installing Steam");
+                yutea_core::steam::install(&settings, &sys, &mut b)?;
+            }
+            println!("Created \"{}\"", b.config.name);
         }
         Cmd::Launch { bottle, launcher: key } => {
             let b = Bottle::find(&bottle)?;

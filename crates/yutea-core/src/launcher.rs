@@ -5,7 +5,7 @@ use crate::{
     bottle::Bottle,
     drives, fsutil, paths,
     settings::Settings,
-    steam::{self, SteamMode},
+    steam::{self, SteamState},
     system::SystemInfo,
     wine,
 };
@@ -70,11 +70,9 @@ pub fn wine_args(bottle: &Bottle, command: &str, args: &[String]) -> (Vec<OsStri
     (out, workdir)
 }
 
-/// Steam's window is drawn by steamwebhelper (Chromium). Under Wine on macOS
-/// its GPU path crashes or draws nothing. These two options make it draw in
-/// software; on the Mac they were the only ones that showed the sign-in
-/// screen (more options, such as -cef-disable-d3d11 or turning off the
-/// sandbox, are deliberately not added).
+/// Steam's window is drawn by steamwebhelper (Chromium). These options make it
+/// draw in software; the window fix ([`steam::install_window_fix`]) makes the
+/// result show up on the Mac.
 pub const STEAM_UI_FLAGS: [&str; 2] = ["-cef-disable-gpu", "-cef-disable-gpu-compositing"];
 
 /// Starts Steam without showing its window, for game launches.
@@ -89,14 +87,15 @@ pub fn is_steam(command: &str) -> bool {
     c == "steam.exe" || c.ends_with("\\steam.exe") || c.ends_with("/steam.exe")
 }
 
-/// Arguments for a command, with Steam's window fixes added for steam.exe,
-/// and `-silent` when Steam is started to launch a game.
-fn final_args(command: &str, args: &[String]) -> Vec<String> {
+/// Arguments for a command. steam.exe also gets its window options, and
+/// `-silent` when it is started for a game and can sign in by itself (without
+/// a saved sign-in its window has to show).
+fn final_args(command: &str, args: &[String], signed_in: bool) -> Vec<String> {
     if !is_steam(command) {
         return args.to_vec();
     }
     let mut add: Vec<&str> = STEAM_UI_FLAGS.to_vec();
-    if SteamMode::for_args(args) == SteamMode::Game {
+    if steam::starts_game(args) && signed_in {
         add.push(STEAM_SILENT);
     }
     let mut out: Vec<String> = add
@@ -106,38 +105,6 @@ fn final_args(command: &str, args: &[String]) -> Vec<String> {
         .collect();
     out.extend(args.iter().cloned());
     out
-}
-
-/// Start steam.exe in a bottle: its window on plain Wine, games on the
-/// bottle's graphics runtime (see [`steam::SteamMode`]).
-fn spawn_steam(
-    s: &Settings,
-    sys: &SystemInfo,
-    bottle: &Bottle,
-    name: &str,
-    command: &str,
-    args: &[String],
-    workdir: Option<&Path>,
-    extra_env: &BTreeMap<String, String>,
-) -> Result<(Child, PathBuf)> {
-    let mode = SteamMode::for_args(args);
-    if mode == SteamMode::Game && !steam::signed_in(bottle) {
-        // Starting hidden would leave the sign-in screen nowhere to be seen.
-        let ctx = steam::prepare_start(s, sys, bottle, SteamMode::Window)?;
-        let (wargs, dir) = wine_args(bottle, command, &final_args(command, &[]));
-        let _ = ctx.spawn("Steam", wargs, dir.as_deref())?;
-        bail!(
-            "Sign in to Steam first. Its sign-in window is opening now (it can take a minute): \
-             sign in with \"Remember me\" ticked, then click Launch on {name} again."
-        );
-    }
-    let mut ctx = steam::prepare_start(s, sys, bottle, mode)?;
-    if mode == SteamMode::Game {
-        ctx.env.extend(extra_env.iter().map(|(k, v)| (k.clone(), v.clone())));
-    }
-    let (wargs, default_dir) = wine_args(bottle, command, &final_args(command, args));
-    let dir = workdir.map(Path::to_path_buf).or(default_dir);
-    ctx.spawn(name, wargs, dir.as_deref())
 }
 
 /// Start a command in a bottle (preparing drives, DLLs and registry first).
@@ -156,12 +123,14 @@ pub fn spawn(
         bail!("Nothing to run: the command is empty");
     }
     wine::apply_settings(s, sys, bottle, false)?;
-    if is_steam(command) {
-        return spawn_steam(s, sys, bottle, name, command, args, workdir, extra_env);
-    }
-    let mut ctx = wine::context(s, sys, bottle)?;
-    ctx.env.extend(extra_env.iter().map(|(k, v)| (k.clone(), v.clone())));
-    let (wargs, default_dir) = wine_args(bottle, command, &final_args(command, args));
+    let ctx = if is_steam(command) {
+        steam::prepare_start(s, sys, bottle, extra_env)?
+    } else {
+        let mut ctx = wine::context(s, sys, bottle)?;
+        ctx.env.extend(extra_env.iter().map(|(k, v)| (k.clone(), v.clone())));
+        ctx
+    };
+    let (wargs, default_dir) = wine_args(bottle, command, &final_args(command, args, steam::signed_in(bottle)));
     let dir = workdir.map(Path::to_path_buf).or(default_dir);
     ctx.spawn(name, wargs, dir.as_deref())
 }
@@ -244,18 +213,17 @@ pub fn run(
             std::thread::sleep(Duration::from_secs(2));
             continue;
         }
-        // A failed exit with Wine's crash report in the log is a crash, even
-        // if some other steam.exe (another bottle, another Wine) is running.
+        // A failed exit with Wine's crash report in the log is a crash.
         let crashed = !killed && !status.success() && log_shows_crash(&log);
         // steam.exe often hands over to a restarted or already running Steam
         // and exits (with 0 or an error code) while Steam keeps running.
         let steam_running = !killed && !crashed && steam && {
             // Give a restarted Steam a moment to show up.
             std::thread::sleep(Duration::from_secs(3));
-            steam::running()
+            steam::state(&bottle.dir) == SteamState::Running
         };
         if steam && !steam_running {
-            steam::clear_mode(bottle);
+            steam::clear_started(bottle);
         }
         return Ok(Finished { status, log, steam_running, killed, crashed });
     }
@@ -366,18 +334,20 @@ mod tests {
     #[test]
     fn adds_steam_flags_once() {
         let args = vec!["-applaunch".to_string(), "271590".to_string(), "-cef-disable-gpu".to_string()];
-        let out = final_args(r"C:\Program Files (x86)\Steam\steam.exe", &args);
+        let out = final_args(r"C:\Program Files (x86)\Steam\steam.exe", &args, true);
         assert_eq!(out.iter().filter(|a| *a == "-cef-disable-gpu").count(), 1);
         assert!(out.ends_with(&args));
         assert!(out.contains(&"-cef-disable-gpu-compositing".to_string()));
         assert!(out.contains(&"-silent".to_string()));
         assert!(!out.contains(&"-cef-disable-d3d11".to_string()));
-        assert_eq!(final_args("game.exe", &args), args);
+        assert_eq!(final_args("game.exe", &args, true), args);
+        // Not signed in: the sign-in window has to show.
+        assert!(!final_args("steam.exe", &args, false).contains(&"-silent".to_string()));
     }
 
     #[test]
-    fn steam_window_gets_only_test_a_flags() {
-        let out = final_args(r"C:\Program Files (x86)\Steam\steam.exe", &[]);
+    fn steam_window_flags() {
+        let out = final_args(r"C:\Program Files (x86)\Steam\steam.exe", &[], true);
         assert_eq!(out, vec!["-cef-disable-gpu", "-cef-disable-gpu-compositing"]);
     }
 }

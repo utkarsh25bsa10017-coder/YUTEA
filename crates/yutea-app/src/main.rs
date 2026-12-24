@@ -4,7 +4,9 @@ mod app;
 mod hotkey;
 mod hud;
 mod tasks;
+mod theme;
 mod ui;
+mod watch;
 
 use eframe::egui;
 

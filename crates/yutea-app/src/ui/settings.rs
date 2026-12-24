@@ -125,10 +125,14 @@ impl YuteaApp {
 
         // ---- Performance ---------------------------------------------------
         section(ui, "Performance");
-        ui.checkbox(&mut b.config.msync, "MSync (Mach semaphores)")
+        let wine = settings.wine_root.as_deref().map(yutea_core::runtime::features).unwrap_or_default();
+        ui.add_enabled(wine.msync, egui::Checkbox::new(&mut b.config.msync, "MSync (Mach semaphores)"))
             .on_hover_text("Faster thread synchronisation on macOS. Recommended for games.");
-        ui.checkbox(&mut b.config.esync, "ESync")
+        ui.add_enabled(wine.esync, egui::Checkbox::new(&mut b.config.esync, "ESync"))
             .on_hover_text("Older alternative to MSync. Leave off unless a game needs it.");
+        if !wine.msync && !wine.esync {
+            hint(ui, "The Wine in use has neither MSync nor ESync, so these have no effect.");
+        }
         ui.checkbox(&mut b.config.high_resolution, "High Resolution Mode (Retina)")
             .on_hover_text("Turns off pixel doubling and reports 192 DPI. Sharper, but some apps draw too small. Games usually run faster with it off.");
 

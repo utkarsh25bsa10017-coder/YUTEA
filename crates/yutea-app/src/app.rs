@@ -3,6 +3,8 @@
 use crate::hotkey::HudHotkey;
 use crate::hud::Hud;
 use crate::tasks::{Done, Tasks};
+use crate::theme::MUTED;
+use crate::watch::{Status, Watcher};
 use crate::ui::dialogs::{NewBottleForm, RunCommandForm};
 use eframe::egui::{self, Align, Color32, Layout, RichText};
 use std::path::PathBuf;
@@ -79,6 +81,7 @@ pub struct YuteaApp {
     pub(crate) tab: Tab,
     pub(crate) tasks: Tasks,
     pub(crate) hud: Hud,
+    pub(crate) watcher: Watcher,
     pub(crate) hotkey: Option<HudHotkey>,
     pub(crate) hotkey_status: String,
     pub(crate) ui: UiState,
@@ -89,18 +92,7 @@ pub struct YuteaApp {
 impl YuteaApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let ctx = &cc.egui_ctx;
-        ctx.set_visuals(egui::Visuals::dark());
-        // egui's text font has no → ● ⋯; its monospace font (Hack) does, so use
-        // it as a fallback instead of drawing empty boxes.
-        let mut fonts = egui::FontDefinitions::default();
-        if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
-            family.push("Hack".to_owned());
-        }
-        ctx.set_fonts(fonts);
-        ctx.style_mut(|s| {
-            s.spacing.item_spacing = egui::vec2(8.0, 7.0);
-            s.spacing.button_padding = egui::vec2(10.0, 5.0);
-        });
+        crate::theme::apply(ctx);
         let _ = yutea_core::paths::ensure_dirs();
         let settings = Settings::load();
         let sys = SystemInfo::detect();
@@ -125,6 +117,7 @@ impl YuteaApp {
             tab: Tab::Launchers,
             tasks: Tasks::new(),
             hud,
+            watcher: Watcher::start(ctx),
             hotkey,
             hotkey_status,
             ui,
@@ -165,6 +158,11 @@ impl YuteaApp {
                 .collect();
             Ok(done)
         });
+    }
+
+    /// What Steam and its games are doing in a bottle, once known.
+    pub(crate) fn status(&self, idx: usize) -> Option<Status> {
+        self.watcher.status(&self.bottles[idx])
     }
 
     pub(crate) fn sel(&self) -> Option<usize> {
@@ -373,10 +371,14 @@ impl YuteaApp {
                     ui.label(self.tasks.running_labels().join(" · "));
                 } else if let Some((ok, msg)) = self.tasks.log.front() {
                     let first = msg.lines().next().unwrap_or_default();
-                    ui.colored_label(if *ok { ACCENT } else { BAD }, first)
-                        .on_hover_text(msg.as_str());
+                    // Leave room for the text on the right.
+                    let width = (ui.available_width() - 330.0).max(120.0);
+                    ui.allocate_ui(egui::vec2(width, 20.0), |ui| {
+                        let text = RichText::new(first).color(if *ok { ACCENT } else { BAD });
+                        ui.add(egui::Label::new(text).truncate()).on_hover_text(msg.as_str());
+                    });
                 } else {
-                    ui.label(RichText::new("Ready").weak());
+                    ui.label(RichText::new("Ready").color(MUTED));
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.menu_button("History", |ui| {
@@ -388,7 +390,7 @@ impl YuteaApp {
                             ui.colored_label(if *ok { ACCENT } else { BAD }, msg.as_str());
                         }
                     });
-                    ui.label(RichText::new(self.sys.summary()).small().weak());
+                    ui.label(RichText::new(self.sys.summary()).small().color(MUTED));
                 });
             });
         });
@@ -493,7 +495,7 @@ impl YuteaApp {
                     RichText::new(format!(" {text} "))
                         .small()
                         .color(color)
-                        .background_color(Color32::from_gray(45)),
+                        .background_color(crate::theme::LINE),
                 );
             };
             chip(ui, b.config.windows_version.label().to_string(), Color32::LIGHT_GRAY);
@@ -504,17 +506,22 @@ impl YuteaApp {
             };
             let ok = effective.availability(&self.settings, &self.sys).is_ok();
             chip(ui, gfx, if ok { ACCENT } else { BAD });
-            if b.config.msync {
+            // Only what the Wine in use really does.
+            let wine = self.settings.wine_root.as_deref().map(yutea_core::runtime::features).unwrap_or_default();
+            if b.config.msync && wine.msync {
                 chip(ui, "MSync".into(), Color32::LIGHT_GRAY);
             }
-            if b.config.esync {
+            if b.config.esync && wine.esync {
                 chip(ui, "ESync".into(), Color32::LIGHT_GRAY);
             }
             if b.config.graphics.fps_hud || self.settings.hud_enabled {
                 chip(ui, "FPS HUD".into(), Color32::LIGHT_GRAY);
             }
             if let Some(p) = b.config.profile.as_deref().and_then(yutea_core::profiles::find) {
-                chip(ui, format!("Profile: {}", p.name), Color32::LIGHT_BLUE);
+                chip(ui, format!("Tuned for {}", p.name), Color32::LIGHT_BLUE);
+                if p.backend == yutea_core::Backend::D3DMetal && effective != p.backend {
+                    chip(ui, "This game needs DirectX 12, which YUTEA's current Wine can't run".into(), WARN);
+                }
             }
             if !b.is_initialized() {
                 chip(ui, "Windows not set up yet".into(), WARN);

@@ -7,7 +7,8 @@
 //! * DXVK and DXMT: downloaded from their GitHub releases.
 //! * D3DMetal: Apple only offers it behind an Apple ID sign-in, so it can't be
 //!   downloaded for you. YUTEA imports it automatically from a mounted
-//!   Game Porting Toolkit disk image or a `.dmg` in Downloads/Desktop.
+//!   Game Porting Toolkit disk image or a `.dmg` in Downloads/Desktop, if the
+//!   Wine in use can run it (Wine 11 and later can't).
 //! * Rosetta 2 (Apple Silicon) and the YUTEA game folder.
 
 use crate::{
@@ -70,8 +71,11 @@ const WINE_STAGING_URL: &str = "https://github.com/Gcenx/macOS_Wine_builds/relea
 const DXVK_URL: &str = "https://github.com/Gcenx/DXVK-macOS/releases/download/v1.10.3-20230507-repack/dxvk-macOS-async-v1.10.3-20230507-repack.tar.gz";
 const DXMT_URL: &str = "https://github.com/3Shain/dxmt/releases/download/v0.80/dxmt-v0.80-builtin.tar.gz";
 
-fn wants_d3dmetal(sys: &SystemInfo) -> bool {
-    sys.apple_silicon && sys.at_least(14, 0)
+/// D3DMetal is only of use with a Wine that has the interface it needs.
+fn wants_d3dmetal(s: &Settings, sys: &SystemInfo) -> bool {
+    sys.apple_silicon
+        && sys.at_least(14, 0)
+        && s.wine_root.as_ref().is_some_and(|w| runtime::features(w).d3dmetal)
 }
 
 fn wants_dxmt(sys: &SystemInfo) -> bool {
@@ -84,7 +88,7 @@ pub fn needed(s: &Settings, sys: &SystemInfo) -> bool {
         && (!components::ok(Component::Wine, s)
             || !components::ok(Component::Dxvk, s)
             || (wants_dxmt(sys) && !components::ok(Component::Dxmt, s))
-            || (wants_d3dmetal(sys)
+            || (wants_d3dmetal(s, sys)
                 && !components::ok(Component::Gptk, s)
                 && (wine_d3dmetal(s).is_some() || find_gptk_source().is_some()))
             || !sys.rosetta_installed
@@ -153,7 +157,7 @@ pub fn run(s: &mut Settings, sys: &SystemInfo, progress: &mut dyn FnMut(&str)) -
         }
     }
 
-    if wants_d3dmetal(sys) && !components::ok(Component::Gptk, s) {
+    if wants_d3dmetal(s, sys) && !components::ok(Component::Gptk, s) {
         progress("Looking for Apple's Game Porting Toolkit");
         let found = match wine_d3dmetal(s) {
             Some(wine) => Ok(Some(wine)),

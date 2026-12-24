@@ -1,0 +1,19 @@
+LIBRARY version.dll
+EXPORTS
+  GetFileVersionInfoA = yutea_GetFileVersionInfoA
+  GetFileVersionInfoByHandle = yutea_GetFileVersionInfoByHandle
+  GetFileVersionInfoExA = yutea_GetFileVersionInfoExA
+  GetFileVersionInfoExW = yutea_GetFileVersionInfoExW
+  GetFileVersionInfoSizeA = yutea_GetFileVersionInfoSizeA
+  GetFileVersionInfoSizeExA = yutea_GetFileVersionInfoSizeExA
+  GetFileVersionInfoSizeExW = yutea_GetFileVersionInfoSizeExW
+  GetFileVersionInfoSizeW = yutea_GetFileVersionInfoSizeW
+  GetFileVersionInfoW = yutea_GetFileVersionInfoW
+  VerFindFileA = yutea_VerFindFileA
+  VerFindFileW = yutea_VerFindFileW
+  VerInstallFileA = yutea_VerInstallFileA
+  VerInstallFileW = yutea_VerInstallFileW
+  VerLanguageNameA = yutea_VerLanguageNameA
+  VerLanguageNameW = yutea_VerLanguageNameW
+  VerQueryValueA = yutea_VerQueryValueA
+  VerQueryValueW = yutea_VerQueryValueW

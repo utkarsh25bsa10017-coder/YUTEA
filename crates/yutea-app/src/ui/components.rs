@@ -60,12 +60,15 @@ impl YuteaApp {
                     ui.colored_label(WARN, "On Ventura, use the DXVK or WineD3D backends. D3DMetal and DXMT need macOS 14+.");
                 }
 
+                let d3dmetal_wine = self.settings.wine_root.as_deref().is_some_and(|w| runtime::features(w).d3dmetal);
                 for kind in Component::ALL {
                     section(ui, kind.label());
                     let ok = components::ok(kind, &self.settings);
                     let path = kind.path(&self.settings).map(|p| p.display().to_string());
                     ui.horizontal(|ui| {
-                        if ok {
+                        if kind == Component::Gptk && !d3dmetal_wine {
+                            ui.label("Optional. Can't be used with this Wine.");
+                        } else if ok {
                             ui.colored_label(ACCENT, "✔ Ready");
                         } else if path.is_some() {
                             ui.colored_label(BAD, "✖ Folder is not valid");
@@ -135,7 +138,9 @@ impl YuteaApp {
                             settings_changed = true;
                         }
                     });
-                    if !ok {
+                    if kind == Component::Gptk && !d3dmetal_wine {
+                        hint(ui, "GTA V Legacy doesn't need it: it uses DXMT below. Only DirectX 12 games (GTA V Enhanced, RDR2) do. Apple made D3DMetal for older Wine versions, and Steam doesn't start in those.");
+                    } else if !ok {
                         hint(ui, kind.how_to_get());
                     }
                 }

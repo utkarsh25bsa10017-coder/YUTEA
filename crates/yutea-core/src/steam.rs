@@ -3,7 +3,8 @@
 use crate::{bottle::Bottle, drives, launcher::Launcher, paths, settings::Settings, system::SystemInfo, wine};
 use crate::wine::WineCtx;
 use anyhow::{bail, Context, Result};
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -47,6 +48,8 @@ pub fn install(s: &Settings, sys: &SystemInfo, b: &mut Bottle) -> Result<()> {
     }
     wine::apply_settings(s, sys, b, false)?;
     let ctx = wine::context(s, sys, b)?;
+    // Before Steam's first start, which may happen without YUTEA's help.
+    install_window_fix(b)?;
     ctx.run_wait("steam-setup", [setup.into_os_string(), "/S".into()])?;
     ctx.wait_idle();
     ctx.remove_autostart(AUTOSTART);
@@ -100,146 +103,68 @@ pub fn register_library(b: &Bottle, letter: char) -> Result<PathBuf> {
     Ok(unix)
 }
 
-// ---- Starting and stopping Steam -------------------------------------------
+// ---- Steam's window ---------------------------------------------------------
+
+/// Stand-in for version.dll that makes Steam's window draw on the Mac (source
+/// and explanation: tools/steam-window-fix). It goes next to
+/// steamwebhelper.exe, the program that draws Steam's window. It is not one
+/// of Steam's own files, so Steam's file check and updates leave it alone.
+const WINDOW_FIX: &[u8] = include_bytes!("../../../tools/steam-window-fix/version.dll");
+
+/// Put the window fix in place. Also done before Steam has downloaded the
+/// rest of itself: the first window it opens after that needs the fix too.
+pub fn install_window_fix(b: &Bottle) -> Result<()> {
+    let cef = steam_dir(b).join("bin/cef");
+    // The 64-bit builds of Steam's browser: Windows 10+ and Windows 7/8.
+    for dir in ["cef.win64", "cef.win7x64"].map(|d| cef.join(d)) {
+        let dll = dir.join("version.dll");
+        if std::fs::read(&dll).is_ok_and(|d| d == WINDOW_FIX) {
+            continue;
+        }
+        std::fs::create_dir_all(&dir)?;
+        let _ = std::fs::remove_file(&dll);
+        std::fs::write(&dll, WINDOW_FIX).with_context(|| format!("writing {}", dll.display()))?;
+    }
+    Ok(())
+}
+
+// ---- Starting and stopping Steam --------------------------------------------
 //
-// Steam's window is drawn by steamwebhelper (Chromium). On the Mac it only
-// drew the sign-in screen when Steam ran on plain Wine with two software
-// drawing options and nothing else ("test A"). Games started from Steam run
-// on Steam's Wine, though, so a game needs Steam on the bottle's graphics
-// runtime (DXMT, D3DMetal...). YUTEA therefore starts Steam one of two ways
-// and restarts it when the other way is needed.
+// Games started by Steam run on the Wine Steam runs on, so Steam always gets
+// the bottle's graphics runtime (DXMT...) and settings. Games then work from
+// YUTEA's cards and from Steam's own Play button.
 
-/// How YUTEA starts Steam in a bottle.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SteamMode {
-    /// Steam's own window (sign in, store, library, downloads): plain Wine,
-    /// software drawing, no game settings.
-    Window,
-    /// Steam started to launch a game (`-applaunch`, `steam://...`): the
-    /// bottle's graphics runtime and settings, Steam's window hidden.
-    Game,
+/// Was steam.exe asked to start a game (`-applaunch`, `steam://...`)?
+pub fn starts_game(args: &[String]) -> bool {
+    args.iter().any(|a| {
+        let l = a.trim().to_lowercase();
+        l == "-applaunch" || l == "-rungameid" || l.starts_with("steam://")
+    })
 }
 
-impl SteamMode {
-    /// The mode for steam.exe started with `args`.
-    pub fn for_args(args: &[String]) -> Self {
-        let game = args.iter().any(|a| {
-            let l = a.trim().to_lowercase();
-            l == "-applaunch" || l == "-rungameid" || l.starts_with("steam://")
-        });
-        if game {
-            SteamMode::Game
-        } else {
-            SteamMode::Window
-        }
+/// File recording the Wine and settings Steam was last started with here.
+fn started_file(b: &Bottle) -> PathBuf {
+    b.state_dir().join("steam-started")
+}
+
+fn signature(ctx: &WineCtx) -> String {
+    let mut out = format!("{}\n", ctx.runtime.root.display());
+    for (k, v) in &ctx.env {
+        out.push_str(&format!("{k}={v}\n"));
     }
-
-    fn id(self) -> &'static str {
-        match self {
-            SteamMode::Window => "window",
-            SteamMode::Game => "game",
-        }
-    }
-}
-
-/// The Wine setup Steam is started with in `mode`.
-pub fn context(s: &Settings, sys: &SystemInfo, b: &Bottle, mode: SteamMode) -> Result<WineCtx> {
-    wine::steam_context(s, sys, b, mode == SteamMode::Game)
-}
-
-/// The Wine setup to stop Steam with: the one it was started with, or the
-/// window-mode one if that can't be set up any more (stopping works by
-/// bottle, whichever Wine runs it).
-fn stop_context(s: &Settings, sys: &SystemInfo, b: &Bottle) -> Result<WineCtx> {
-    context(s, sys, b, started_mode(b)).or_else(|_| context(s, sys, b, SteamMode::Window))
-}
-
-/// File recording how YUTEA last started Steam in this bottle.
-fn mode_file(b: &Bottle) -> PathBuf {
-    b.state_dir().join("steam-mode")
-}
-
-fn mode_signature(mode: SteamMode, ctx: &WineCtx) -> String {
-    format!("{}\n{}\n", mode.id(), ctx.runtime.root.display())
-}
-
-/// How YUTEA last started Steam in this bottle (window mode if unknown).
-/// Steam has to be stopped with the same Wine it was started with.
-fn started_mode(b: &Bottle) -> SteamMode {
-    match std::fs::read_to_string(mode_file(b)) {
-        Ok(t) if t.lines().next() == Some(SteamMode::Game.id()) => SteamMode::Game,
-        _ => SteamMode::Window,
-    }
+    out
 }
 
 /// Forget how Steam was started (it is no longer running).
-pub fn clear_mode(b: &Bottle) {
-    let _ = std::fs::remove_file(mode_file(b));
-}
-
-/// Is any steam.exe running on this Mac? (Wine programs show up under their
-/// .exe name.) Cheap; does not tell which bottle.
-pub fn running() -> bool {
-    pgrep(r"steam\.exe")
-}
-
-/// True if a process other than YUTEA itself matches `pattern` (`yutea run
-/// ... steam.exe` has steam.exe in its own command line).
-fn pgrep(pattern: &str) -> bool {
-    let Ok(out) = std::process::Command::new("pgrep")
-        .args(["-i", "-f", pattern])
-        .stderr(Stdio::null())
-        .output()
-    else {
-        return false;
-    };
-    let me = std::process::id();
-    String::from_utf8_lossy(&out.stdout)
-        .split_whitespace()
-        .filter_map(|p| p.parse::<u32>().ok())
-        .any(|p| p != me)
-}
-
-/// Windows programs running in this bottle, lower-cased, from Wine's
-/// `tasklist`. None if that could not be run.
-fn tasks(ctx: &WineCtx) -> Option<String> {
-    let mut child = ctx
-        .wine(["tasklist"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let mut out = String::new();
-                if let Some(mut so) = child.stdout.take() {
-                    use std::io::Read;
-                    let _ = so.read_to_string(&mut out);
-                }
-                let out = out.to_lowercase();
-                // A working tasklist always lists at least Wine's own services.
-                return (status.success() && out.contains(".exe")).then_some(out);
-            }
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(200)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    }
-}
-
-fn lists(tasks: &str, exe: &str) -> bool {
-    tasks.lines().any(|l| l.trim_start().starts_with(exe))
+pub fn clear_started(b: &Bottle) {
+    let _ = std::fs::remove_file(started_file(b));
+    // Written by older versions.
+    let _ = std::fs::remove_file(b.state_dir().join("steam-mode"));
 }
 
 /// Steam in one bottle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SteamState {
+pub enum SteamState {
     Stopped,
     Running,
     /// Pieces of a Steam that crashed or was force-quit: its window helper
@@ -260,26 +185,30 @@ fn state_of(images: &[String]) -> SteamState {
     }
 }
 
-fn state(ctx: &WineCtx) -> SteamState {
-    if let Some(procs) = wine::prefix_processes(&ctx.prefix) {
-        let images: Vec<String> = procs.into_iter().map(|p| p.image).collect();
-        return state_of(&images);
-    }
-    // This Mac doesn't show which bottle a process belongs to: ask Wine.
-    if !running() && !pgrep(r"steamwebhelper\.exe") {
-        return SteamState::Stopped;
-    }
-    match tasks(ctx) {
-        Some(t) if lists(&t, "steam.exe") || lists(&t, "steamwebhelper.exe") => SteamState::Running,
-        Some(_) => SteamState::Stopped,
-        // Can't tell which bottle: assume this one.
-        None => SteamState::Running,
-    }
+fn images(prefix: &Path) -> Vec<String> {
+    wine::prefix_processes(prefix)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|p| p.image)
+        .collect()
 }
 
-/// Is Steam (or what is left of it) running in this bottle?
-fn running_here(ctx: &WineCtx) -> bool {
-    state(ctx) != SteamState::Stopped
+/// What Steam is doing in the bottle at `prefix`.
+pub fn state(prefix: &Path) -> SteamState {
+    state_of(&images(prefix))
+}
+
+/// Windows' and Steam's own background programs.
+const BACKGROUND: [&str; 21] = [
+    "", "services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe", "explorer.exe", "rpcss.exe",
+    "lsass.exe", "conhost.exe", "start.exe", "tabtip.exe", "rundll32.exe", "wineboot.exe", "spoolsv.exe",
+    "steam.exe", "steamwebhelper.exe", "steamservice.exe", "steamerrorreporter.exe", "gameoverlayui.exe",
+    "gameoverlayui64.exe", "winedbg.exe",
+];
+
+/// A game or other program (not Steam itself) that is running.
+fn other_program(images: &[String]) -> Option<&String> {
+    images.iter().find(|i| !BACKGROUND.contains(&i.as_str()))
 }
 
 /// True once someone has signed in to Steam in this bottle with
@@ -307,70 +236,68 @@ fn web_cache_dirs(b: &Bottle) -> Vec<PathBuf> {
     dirs.into_iter().filter(|d| d.is_dir()).collect()
 }
 
-/// Delete Steam's browser cache. A cache left behind by a forced quit
-/// (lock files, half-written GPU caches) can leave Steam's window dark.
-/// Steam rebuilds it; sign-in is stored elsewhere and is kept.
-pub fn clear_web_cache(b: &Bottle) {
+/// Delete Steam's browser cache. A cache left behind by a crash or a forced
+/// quit (lock files, half-written files) can leave Steam's window dark. Steam
+/// rebuilds it; sign-in is stored elsewhere and is kept.
+fn clear_web_cache(b: &Bottle) {
     for d in web_cache_dirs(b) {
         let _ = std::fs::remove_dir_all(d);
     }
 }
 
-/// Get ready to start steam.exe in `mode` and return the Wine setup to start
-/// it with:
-/// - Steam already running here the same way: the request is handed to it.
-/// - Steam running here another way (or started outside YUTEA): it is closed
-///   properly first, because the running Steam decides which Wine its window
-///   and its games use.
+/// Stop everything in the bottle by force and clean up after Steam.
+fn force_stop(ctx: &WineCtx, b: &Bottle) -> Result<()> {
+    ctx.kill_all()?;
+    ctx.remove_autostart(AUTOSTART);
+    clear_web_cache(b);
+    clear_started(b);
+    Ok(())
+}
+
+/// Get ready to start steam.exe and return the Wine setup to start it with:
+/// - Steam already running here with the same Wine and settings, or a game
+///   running: the request is handed to that Steam.
+/// - Steam running with other settings (the graphics backend was changed, for
+///   example): it is closed properly first, because games use what Steam was
+///   started with.
 /// - Leftovers of a crashed or force-quit Steam: the bottle is stopped.
-/// - Before every fresh start, Steam is taken out of the bottle's startup
-///   list and its browser cache is cleared.
-pub fn prepare_start(s: &Settings, sys: &SystemInfo, b: &Bottle, mode: SteamMode) -> Result<WineCtx> {
-    let ctx = context(s, sys, b, mode)?;
-    let want = mode_signature(mode, &ctx);
-    match state(&ctx) {
+pub fn prepare_start(s: &Settings, sys: &SystemInfo, b: &Bottle, extra_env: &BTreeMap<String, String>) -> Result<WineCtx> {
+    let mut ctx = wine::context(s, sys, b)?;
+    ctx.env.extend(extra_env.iter().map(|(k, v)| (k.clone(), v.clone())));
+    let want = signature(&ctx);
+    let running = images(&ctx.prefix);
+    match state_of(&running) {
         SteamState::Running => {
-            if std::fs::read_to_string(mode_file(b)).ok().as_deref() == Some(want.as_str()) {
+            let same = std::fs::read_to_string(started_file(b)).ok().as_deref() == Some(want.as_str());
+            if same || other_program(&running).is_some() {
                 return Ok(ctx);
             }
             shutdown(s, sys, b)?;
         }
-        SteamState::Leftovers => {
-            ctx.kill_all()?;
-            clear_mode(b);
-        }
+        SteamState::Leftovers => force_stop(&ctx, b)?,
         SteamState::Stopped => {}
     }
+    install_window_fix(b)?;
     ctx.remove_autostart(AUTOSTART);
-    clear_web_cache(b);
     std::fs::create_dir_all(b.state_dir())?;
-    std::fs::write(mode_file(b), want)?;
+    std::fs::write(started_file(b), want)?;
     Ok(ctx)
 }
 
 /// Close Steam in this bottle the way Steam closes itself (`-shutdown`), so it
-/// saves its state and doesn't leave a broken cache. If it hasn't closed after
-/// 30 seconds, or only leftovers of a crashed Steam are running, every
-/// program in the bottle is stopped. Steam is also taken out of the bottle's
-/// startup list, so it doesn't come back by itself.
+/// saves its state. If it hasn't closed after 30 seconds, or only leftovers of
+/// a crashed Steam are running, every program in the bottle is stopped. Steam
+/// is also taken out of the bottle's startup list, so it doesn't come back by
+/// itself.
 pub fn shutdown(s: &Settings, sys: &SystemInfo, b: &Bottle) -> Result<()> {
-    let ctx = stop_context(s, sys, b)?;
-    if !is_installed(b) {
-        clear_mode(b);
-        return Ok(());
-    }
-    match state(&ctx) {
+    let ctx = wine::stop_context(s, sys, b)?;
+    match state(&ctx.prefix) {
         SteamState::Stopped => {
             ctx.remove_autostart(AUTOSTART);
-            clear_mode(b);
+            clear_started(b);
             return Ok(());
         }
-        SteamState::Leftovers => {
-            ctx.kill_all()?;
-            ctx.remove_autostart(AUTOSTART);
-            clear_mode(b);
-            return Ok(());
-        }
+        SteamState::Leftovers => return force_stop(&ctx, b),
         // While Steam runs, the bottle is up, so this can't start anything.
         SteamState::Running => ctx.remove_autostart(AUTOSTART),
     }
@@ -384,13 +311,13 @@ pub fn shutdown(s: &Settings, sys: &SystemInfo, b: &Bottle) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut closed = false;
     while Instant::now() < deadline {
-        std::thread::sleep(Duration::from_secs(2));
+        std::thread::sleep(Duration::from_secs(1));
         if let Some(c) = asker.as_mut() {
             if !matches!(c.try_wait(), Ok(None)) {
                 asker = None;
             }
         }
-        if asker.is_none() && !running_here(&ctx) {
+        if asker.is_none() && state(&ctx.prefix) == SteamState::Stopped {
             closed = true;
             break;
         }
@@ -400,25 +327,70 @@ pub fn shutdown(s: &Settings, sys: &SystemInfo, b: &Bottle) -> Result<()> {
         let _ = c.wait();
     }
     if !closed {
-        ctx.kill_all()?;
-        ctx.remove_autostart(AUTOSTART);
+        return force_stop(&ctx, b);
     }
-    clear_mode(b);
+    clear_started(b);
     Ok(())
 }
 
 /// Stop everything in a bottle: Steam first, properly, then the rest (by
 /// force if needed, whichever Wine runs it).
 pub fn stop_bottle(s: &Settings, sys: &SystemInfo, b: &Bottle) -> Result<()> {
-    let ctx = stop_context(s, sys, b)?;
-    if is_installed(b) {
-        let _ = shutdown(s, sys, b);
-    }
-    clear_mode(b);
+    let ctx = wine::stop_context(s, sys, b)?;
+    let _ = shutdown(s, sys, b);
+    clear_started(b);
     ctx.kill_all()?;
     // Everything is stopped now, so the startup list can be edited directly.
     ctx.remove_autostart(AUTOSTART);
     Ok(())
+}
+
+// ---- Games -------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GameState {
+    NotInstalled,
+    /// Downloading, updating or paused, with the share done (0 to 1).
+    Downloading(f32),
+    Installed,
+}
+
+/// The Steam app id in a launcher's arguments (`-applaunch 271590`).
+pub fn app_id(args: &str) -> Option<u32> {
+    let mut it = args.split_whitespace();
+    while let Some(a) = it.next() {
+        if a.eq_ignore_ascii_case("-applaunch") {
+            return it.next()?.parse().ok();
+        }
+    }
+    None
+}
+
+/// Is a Steam game installed in this bottle (on C: or a mapped drive)?
+pub fn game_state(b: &Bottle, app: u32) -> GameState {
+    let mut dirs = vec![steam_dir(b).join("steamapps")];
+    for d in b.config.drives.iter().filter(|d| !d.letter.eq_ignore_ascii_case(&'z')) {
+        dirs.push(Path::new(&d.path).join("SteamLibrary/steamapps"));
+        dirs.push(Path::new(&d.path).join("steamapps"));
+    }
+    dirs.iter()
+        .find_map(|d| std::fs::read_to_string(d.join(format!("appmanifest_{app}.acf"))).ok())
+        .map_or(GameState::NotInstalled, |t| manifest_state(&t))
+}
+
+fn manifest_state(text: &str) -> GameState {
+    let num = |key: &str| -> Option<u64> {
+        text.lines().find_map(|l| {
+            let mut parts = l.split('"').filter(|p| !p.trim().is_empty());
+            (parts.next()?.eq_ignore_ascii_case(key)).then(|| parts.next()?.parse().ok())?
+        })
+    };
+    // Bit 4: fully installed. Other bits: updates and running state.
+    if num("StateFlags").unwrap_or(0) & 4 != 0 {
+        return GameState::Installed;
+    }
+    let (done, total) = (num("BytesDownloaded").unwrap_or(0), num("BytesToDownload").unwrap_or(0));
+    GameState::Downloading(if total == 0 { 0.0 } else { (done as f32 / total as f32).min(1.0) })
 }
 
 #[cfg(test)]
@@ -430,24 +402,43 @@ mod tests {
     }
 
     #[test]
-    fn picks_mode_from_args() {
-        assert_eq!(SteamMode::for_args(&[]), SteamMode::Window);
-        assert_eq!(SteamMode::for_args(&args(&["-cef-disable-gpu"])), SteamMode::Window);
-        assert_eq!(SteamMode::for_args(&args(&["-applaunch", "271590"])), SteamMode::Game);
-        assert_eq!(SteamMode::for_args(&args(&["steam://rungameid/271590"])), SteamMode::Game);
+    fn tells_game_launches() {
+        assert!(!starts_game(&[]));
+        assert!(!starts_game(&args(&["-cef-disable-gpu"])));
+        assert!(starts_game(&args(&["-applaunch", "271590"])));
+        assert!(starts_game(&args(&["steam://rungameid/271590"])));
+        assert_eq!(app_id("-applaunch 271590 -nobattleye"), Some(271590));
+        assert_eq!(app_id("-silent"), None);
     }
 
     #[test]
-    fn remembers_started_mode() {
-        let dir = std::env::temp_dir().join(format!("yutea-mode-{}", std::process::id()));
+    fn installs_window_fix() {
+        let dir = std::env::temp_dir().join(format!("yutea-fix-{}", std::process::id()));
         let b = Bottle { dir: dir.clone(), config: Default::default() };
-        assert_eq!(started_mode(&b), SteamMode::Window);
-        std::fs::create_dir_all(b.state_dir()).unwrap();
-        std::fs::write(mode_file(&b), "game\n/rt\n").unwrap();
-        assert_eq!(started_mode(&b), SteamMode::Game);
-        clear_mode(&b);
-        assert_eq!(started_mode(&b), SteamMode::Window);
+        install_window_fix(&b).unwrap();
+        let dll = steam_dir(&b).join("bin/cef/cef.win64/version.dll");
+        assert_eq!(std::fs::read(&dll).unwrap(), WINDOW_FIX);
+        std::fs::write(&dll, b"old").unwrap();
+        install_window_fix(&b).unwrap();
+        assert_eq!(std::fs::read(&dll).unwrap(), WINDOW_FIX);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reads_game_manifest() {
+        let m = |f: u32, d: u64, t: u64| {
+            format!("\"AppState\"\n{{\n\t\"appid\"\t\t\"271590\"\n\t\"StateFlags\"\t\t\"{f}\"\n\t\"BytesToDownload\"\t\t\"{t}\"\n\t\"BytesDownloaded\"\t\t\"{d}\"\n}}\n")
+        };
+        assert_eq!(manifest_state(&m(4, 0, 0)), GameState::Installed);
+        assert_eq!(manifest_state(&m(6, 0, 10)), GameState::Installed);
+        assert_eq!(manifest_state(&m(1026, 25, 100)), GameState::Downloading(0.25));
+        assert_eq!(manifest_state(&m(1026, 0, 0)), GameState::Downloading(0.0));
+    }
+
+    #[test]
+    fn spots_running_games() {
+        assert_eq!(other_program(&args(&["", "steam.exe", "steamwebhelper.exe", "services.exe"])), None);
+        assert_eq!(other_program(&args(&["steam.exe", "gta5.exe"])).map(String::as_str), Some("gta5.exe"));
     }
 
     #[test]
@@ -467,13 +458,5 @@ mod tests {
         assert_eq!(st(&["steamwebhelper.exe", "explorer.exe"]), SteamState::Leftovers);
         assert_eq!(st(&["steam.exe", "winedbg.exe"]), SteamState::Leftovers);
         assert_eq!(st(&["gta5.exe", "winedbg.exe"]), SteamState::Leftovers);
-    }
-
-    #[test]
-    fn reads_tasklist() {
-        let t = "image name  pid\nsteam.exe   0000012c\nsteamwebhelper.exe  00000150\n".to_string();
-        assert!(lists(&t, "steam.exe"));
-        assert!(lists(&t, "steamwebhelper.exe"));
-        assert!(!lists("services.exe  0x20\n", "steam.exe"));
     }
 }

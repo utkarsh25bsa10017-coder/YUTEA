@@ -37,11 +37,11 @@ static PROFILES: [GameProfile; 5] = [
         advertise_avx: false,
         metalfx: false,
         env: &[],
-        launcher: Some(("GTA V", STEAM_EXE, "-applaunch 271590")),
+        launcher: Some(("GTA V", STEAM_EXE, "-applaunch 271590 -nobattleye")),
         notes: &[
             "Story mode only: GTA Online's BattlEye anti-cheat blocks Wine.",
             "In-game: Settings > Graphics > DirectX Version: DirectX 11.",
-            "Install Steam in this bottle first, then add drive X: in Steam > Settings > Storage.",
+            "Starts with -nobattleye: BattlEye doesn't run in Wine and story mode doesn't need it.",
         ],
     },
     GameProfile {
