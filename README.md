@@ -5,21 +5,21 @@
 <h1 align="center">YUTEA</h1>
 
 <p align="center"><b>Run Windows games on your Mac.</b><br>
-GTA V · Red Dead Redemption 2 · Steam — on macOS 13 Ventura and newer, written in Rust.</p>
+GTA V Legacy · Steam — on macOS 13 Ventura and newer, written in Rust.</p>
 
 <p align="center">
   <a href="#step-by-step-from-zero-to-playing">Get started</a> ·
   <a href="#updating-yutea">Update</a> ·
-  <a href="#troubleshooting">Troubleshooting</a> ·
-  <a href="https://utkarsh25bsa10017-coder.github.io/YUTEA/">Home page</a>
+  <a href="#troubleshooting">Troubleshooting</a>
 </p>
 
 ---
 
 YUTEA manages **bottles** (separate Windows environments) on top of Wine and the
-Mac's game translation layers (Apple D3DMetal, DXMT, DXVK). It is tuned for
-**GTA V** and **Red Dead Redemption 2** and can download Steam games straight into
-a folder on your Mac.
+Mac's game translation layers (DXMT, DXVK, and Apple's D3DMetal where the Wine
+supports it). It is tuned for **GTA V Legacy** in story mode and can download
+Steam games straight into a folder on your Mac. DirectX 12 games (GTA V Enhanced,
+Red Dead Redemption 2) don't run at the moment: see [Step 4](#step-4--directx-12-games-not-supported-at-the-moment).
 
 > YUTEA is an independent project. It is not affiliated with CodeWeavers or
 > CrossOver and contains none of their code. It uses the open-source Wine that
@@ -40,7 +40,7 @@ a folder on your Mac.
 | **Control Panel** | Wine Configuration, Task Manager, Registry Editor, Control Panel, Game Controllers, Internet Settings, Add/Remove Programs, Command Prompt, File Explorer, Notepad |
 | **Performance HUD** | Toolbar toggle + global shortcut (default **⌃⌥H**). Shows an always-on-top, click-through overlay (CPU, GPU, RAM, swap, running programs) and turns on Apple's Metal HUD in games for **FPS** and frame times |
 | **External mouse** | One-click "external mouse" preset (forced pointer warp for mouse-look, notched wheel scrolling). The mouse "back" button returns to Launchers |
-| **CLI** | `yutea list / launch / run / kill / env / hud` |
+| **CLI** | `yutea setup / gather / list / create / launch / run / kill / env / hud` |
 
 ## Contents
 
@@ -143,10 +143,9 @@ A **bottle** is a separate Windows install just for your games.
 
 1. Click **＋ New Bottle**.
 2. **Name**: e.g. `Rockstar`.
-3. **Tuned for**: pick your game:
-   - **GTA V (Legacy, DirectX 11)**, the classic version
-   - **GTA V Enhanced (DirectX 12)**, the newer version with better graphics
-   - **Red Dead Redemption 2**
+3. **Tuned for**: pick **GTA V (Legacy, DirectX 11)**, or **Steam games (general)**
+   for other games. The GTA V Enhanced and Red Dead Redemption 2 profiles need
+   DirectX 12, which doesn't work at the moment (Step 4).
 
    You can use one bottle for several games and switch the profile later in
    **Settings**.
@@ -225,7 +224,6 @@ it starts the game without opening YUTEA.
 
 ```bash
 cd ~/YUTEA-source
-git pull
 scripts/update.sh
 ```
 
@@ -239,11 +237,9 @@ games are not touched.
 | Game | Setting | Value |
 |---|---|---|
 | GTA V Legacy | Graphics → DirectX Version | **DirectX 11** |
-| GTA V Legacy / Enhanced | Graphics → Screen Type | **Windowed Borderless** (keeps the HUD visible, faster to Cmd-Tab) |
-| GTA V Enhanced | Graphics → DLSS | On, if available (YUTEA maps it to MetalFX) |
-| RDR2 | Graphics → Advanced → Graphics API | **DirectX 12** (Vulkan doesn't work with D3DMetal) |
-| RDR2 | Display → Screen Type | **Windowed Borderless** |
-| All | Resolution | Start at **1080p** with a Low/Medium preset, then raise it while watching the FPS HUD |
+| GTA V Legacy | Graphics → Screen Type | **Fullscreen**, or **Windowed Borderless** to keep YUTEA's overlay visible |
+| GTA V Legacy | Graphics → VSync | **Off**. "Half" limits the game to 30 FPS on a 60 Hz screen |
+| All | Resolution | Start at **1280×800** with Normal settings, then raise it while watching the FPS HUD |
 
 For an **external mouse**: bottle **Settings → 🖱 Use external mouse settings**
 (game profiles turn this on already). If the camera spins or jumps, try **Mouse
@@ -257,13 +253,14 @@ Most problems show up in the bottle's **Logs** tab. Open the newest log first.
 |---|---|
 | `cargo: command not found` | Step 2 again, then `source "$HOME/.cargo/env"` |
 | Build stops with `error[E…]` | Copy the full output and report it |
-| Setup failed / Wine not found | Check your internet connection, then **⚙ Components → ⟳ Set up everything automatically**. Details are in **History**. Manual alternative: `brew install --cask gcenx/wine/game-porting-toolkit` (macOS 14+) or `brew install --cask gcenx/wine/wine-stable` (Ventura), then Wine runtime → Auto-detect |
+| Setup failed / Wine not found | Check your internet connection, then **⚙ Components → ⟳ Set up everything automatically**. Details are in **History**. Manual alternative: `brew install --cask gcenx/wine/wine-staging`, then Wine runtime → Auto-detect |
 | D3DMetal is greyed out | Expected: it can't run on the Wine YUTEA uses. GTA V Legacy doesn't need it (see Step 4) |
 | Wine says "bad CPU type" | Install Rosetta 2 (Step 2) |
 | Steam window is black or blank | Wait a minute on the first start. Otherwise **⏹ Kill All**, then launch the **Steam** card again. Always start Steam from YUTEA: it installs the fix that makes the window draw |
 | Two "wine" apps are running | Normal: one is Steam, the other is the part of Steam that draws its window. Both close with **Quit** |
 | Steam or the Wine debugger won't close / Steam keeps reopening | **⏹ Kill All**. It stops every program in the bottle, whichever Wine started it |
-| Game doesn't start | **⏹ Kill All**, launch again. Then try another backend in **Settings → Graphics backend** (D3DMetal ↔ DXMT/DXVK for DX11 games) |
+| Game doesn't start | **⏹ Kill All**, launch again. Then try another backend in **Settings → Graphics backend** (DXMT ↔ DXVK) |
+| "Unable to launch game, please try reinstalling the game" (Rockstar launcher) | DXMT is older than 0.81. Quit every game and Steam, then open YUTEA: it updates DXMT |
 | Game was working, now crashes after changing settings | **Bottle Actions → Re-apply Settings**, then **Rebuild graphics runtimes** |
 | Low FPS | Lower the resolution, keep High Resolution Mode **off**, close other apps. Watch GPU % in the HUD |
 | Steam can't see drive X: | **Drives** tab: make sure X: is listed, press **Check access to all drives**, restart Steam |
@@ -382,6 +379,6 @@ tools/yutea-icon    renders assets/logo.svg into the macOS app icon
 tools/steam-window-fix  makes Steam's window draw on the Mac (small Windows DLL)
 tools/metal-window  lets DXMT draw into windows of a normal Wine build (Mac library)
 assets/logo.svg     the logo
-docs/               the home page (GitHub Pages)
-scripts/            bundle-macos.sh, update.sh, get-components.sh
+docs/               a home page, ready for GitHub Pages (not switched on)
+scripts/            bundle-macos.sh, update.sh
 ```

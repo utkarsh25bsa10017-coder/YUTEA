@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>YUTEA: Run Windows games on your Mac</title>
-<meta name="description" content="YUTEA runs Windows games like GTA V and Red Dead Redemption 2 on macOS 13 Ventura and newer. Free, open source, written in Rust.">
+<meta name="description" content="YUTEA runs Steam and GTA V Legacy (story mode) on macOS 13 Ventura and newer. Free, open source, written in Rust.">
 <link rel="icon" type="image/svg+xml" href="logo.svg">
 <meta property="og:title" content="YUTEA: Run Windows games on your Mac">
-<meta property="og:description" content="GTA V, RDR2 and Steam games on macOS, with automatic setup and a performance HUD.">
+<meta property="og:description" content="GTA V Legacy and Steam on macOS, with automatic setup and a performance HUD.">
 <style>
   :root {
     --bg: #070b08;
@@ -103,7 +103,7 @@
   <header class="hero">
     <img class="logo" src="logo.svg" alt="YUTEA logo: a green teacup with Y-shaped steam and a controller">
     <h1>Windows games.<br><span>On your Mac.</span></h1>
-    <p class="lead">YUTEA runs GTA V, Red Dead Redemption 2 and your Steam library on macOS. It sets itself up, tunes each game, and shows your FPS.</p>
+    <p class="lead">YUTEA runs Steam and GTA V Legacy on macOS. It sets itself up, tunes the game, and shows your FPS.</p>
     <div class="cta">
       <a class="btn primary" href="#install">Get started</a>
       <a class="btn" href="https://github.com/utkarsh25bsa10017-coder/YUTEA">View on GitHub</a>
@@ -115,9 +115,9 @@
     <h2>Everything in one app</h2>
     <p class="sub">Built on the same open-source Wine that powers commercial Mac game tools.</p>
     <div class="grid">
-      <div class="card"><div class="ic">⚡</div><h3>Automatic setup</h3><p>Downloads Wine, DXVK and DXMT on first launch and turns on Apple's D3DMetal for you. Nothing to configure.</p></div>
-      <div class="card"><div class="ic">🎮</div><h3>Tuned for Rockstar</h3><p>Ready-made profiles for GTA V Legacy, GTA V Enhanced and Red Dead Redemption 2.</p></div>
-      <div class="card"><div class="ic">🖥</div><h3>Every graphics engine</h3><p>D3DMetal, DXMT, DXVK and WineD3D. Auto picks the fastest one your Mac supports.</p></div>
+      <div class="card"><div class="ic">⚡</div><h3>Automatic setup</h3><p>Sets up Wine, DXVK and DXMT on first launch. Nothing to configure.</p></div>
+      <div class="card"><div class="ic">🎮</div><h3>Tuned for Rockstar</h3><p>A ready-made profile for GTA V Legacy, tested from the Steam download to story mode.</p></div>
+      <div class="card"><div class="ic">🖥</div><h3>Three graphics engines</h3><p>DXMT, DXVK and WineD3D. Auto picks the fastest one your Mac supports.</p></div>
       <div class="card"><div class="ic">📊</div><h3>Performance HUD</h3><p>Press ⌃⌥H for an overlay with FPS, CPU, GPU and memory, like the one on gaming PCs.</p></div>
       <div class="card"><div class="ic">💾</div><h3>Games on your Mac's disk</h3><p>Steam installs into a plain <code>YUTEA</code> folder you can see in Finder, kept even if you delete a bottle.</p></div>
       <div class="card"><div class="ic">🍶</div><h3>Bottles</h3><p>Separate Windows environments. Duplicate instantly, export, restore, or edit their settings file.</p></div>
@@ -131,7 +131,7 @@
     <p class="sub">Check  → About This Mac for your chip and macOS version.</p>
     <table>
       <tr><th>Your Mac</th><th>GTA V Legacy</th><th>GTA V Enhanced</th><th>Red Dead Redemption 2</th></tr>
-      <tr><td>Apple Silicon, macOS 14 Sonoma or newer</td><td class="yes">✓ Yes</td><td class="yes">✓ Yes</td><td class="yes">✓ Yes</td></tr>
+      <tr><td>Apple Silicon, macOS 14 Sonoma or newer</td><td class="yes">✓ Yes (DXMT)</td><td class="no">✗ Not yet</td><td class="no">✗ Not yet</td></tr>
       <tr><td>Apple Silicon, macOS 13 Ventura</td><td class="yes">✓ Yes (DXVK)</td><td class="no">✗ No</td><td class="no">✗ No</td></tr>
       <tr><td>Intel Mac, macOS 13+</td><td class="warn">~ Strong GPU needed</td><td class="no">✗ No</td><td class="no">✗ No</td></tr>
     </table>
@@ -157,19 +157,15 @@ scripts/bundle-macos.sh
 rm -rf /Applications/YUTEA.app &amp;&amp; mv dist/YUTEA.app /Applications/</pre>
       </div></div>
       <div class="step"><div>
-        <h3>DirectX 12 games: D3DMetal (optional)</h3>
-        <p>GTA V Legacy runs on DXMT and needs nothing here. For DirectX 12 games, download <b>Game Porting Toolkit</b> from <a href="https://developer.apple.com/games/">developer.apple.com/games</a> and leave the .dmg in Downloads. YUTEA imports it automatically (not yet tested with Wine Staging).</p>
-      </div></div>
-      <div class="step"><div>
         <h3>Open YUTEA and play</h3>
         <p>It sets itself up on first launch. Then: <b>New Bottle</b> → pick your game → <b>Install Software → Steam</b> → install the game to drive <b>X:</b> → <b>Launch</b>.</p>
       </div></div>
     </div>
-    <p class="sub" style="margin-top:22px">Updating later: <code>cd ~/YUTEA-source &amp;&amp; git pull &amp;&amp; scripts/update.sh</code></p>
+    <p class="sub" style="margin-top:22px">Updating later: <code>cd ~/YUTEA-source &amp;&amp; scripts/update.sh</code></p>
   </section>
 
   <section>
-    <div class="note"><b>Story mode only.</b> GTA Online and Red Dead Online use anti-cheat that blocks Wine on every Mac tool, so online modes don't work. Everything else in the games does.</div>
+    <div class="note"><b>Story mode only.</b> GTA Online uses anti-cheat that blocks Wine on every Mac tool, so it doesn't work. DirectX 12 games such as GTA V Enhanced and Red Dead Redemption 2 don't run yet.</div>
   </section>
 
   <footer>

@@ -237,11 +237,6 @@ fn launcher_parts(bottle: &Bottle, l: &Launcher) -> (Vec<String>, Option<PathBuf
     (args, workdir)
 }
 
-pub fn spawn_launcher(s: &Settings, sys: &SystemInfo, bottle: &Bottle, l: &Launcher) -> Result<(Child, PathBuf)> {
-    let (args, workdir) = launcher_parts(bottle, l);
-    spawn(s, sys, bottle, &l.name, &l.command, &args, workdir.as_deref(), &l.env)
-}
-
 /// Run a saved launcher and wait for it (restarting Steam after updates).
 pub fn run_launcher(s: &Settings, sys: &SystemInfo, bottle: &Bottle, l: &Launcher) -> Result<Finished> {
     let (args, workdir) = launcher_parts(bottle, l);
