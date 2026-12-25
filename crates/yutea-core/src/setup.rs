@@ -4,7 +4,9 @@
 //! * Wine: an installed Wine app, otherwise Gcenx's Wine Staging build from
 //!   GitHub. (The Game Porting Toolkit Wine is no longer used: current Steam
 //!   crashes in its bcrypt.dll.)
-//! * DXVK and DXMT: downloaded from their GitHub releases.
+//! * DXVK and DXMT: from their GitHub releases.
+//! * All three come from inside the app instead when it was built with them
+//!   (see `parts/` in scripts/bundle-macos.sh).
 //! * D3DMetal: Apple only offers it behind an Apple ID sign-in, so it can't be
 //!   downloaded for you. YUTEA imports it automatically from a mounted
 //!   Game Porting Toolkit disk image or a `.dmg` in Downloads/Desktop, if the
@@ -18,6 +20,7 @@ use crate::{
     fsutil, paths, runtime,
     settings::Settings,
     system::SystemInfo,
+    wine,
 };
 use anyhow::{anyhow, bail, Context, Result};
 use serde::Deserialize;
@@ -69,7 +72,7 @@ struct Asset {
 /// is only used if one of these ever disappears.
 const WINE_STAGING_URL: &str = "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.23/wine-staging-11.23-macos-x64.tar.xz";
 const DXVK_URL: &str = "https://github.com/Gcenx/DXVK-macOS/releases/download/v1.10.3-20230507-repack/dxvk-macOS-async-v1.10.3-20230507-repack.tar.gz";
-const DXMT_URL: &str = "https://github.com/3Shain/dxmt/releases/download/v0.80/dxmt-v0.80-builtin.tar.gz";
+const DXMT_URL: &str = "https://github.com/3Shain/dxmt/releases/download/v0.81/dxmt-v0.81.tar.gz";
 
 /// D3DMetal is only of use with a Wine that has the interface it needs.
 fn wants_d3dmetal(s: &Settings, sys: &SystemInfo) -> bool {
@@ -82,12 +85,18 @@ fn wants_dxmt(sys: &SystemInfo) -> bool {
     sys.at_least(14, 0)
 }
 
+/// An old DXMT is only replaced while no bottle is running: the update
+/// rebuilds the copy of Wine that running programs are using.
+fn dxmt_update_due(s: &Settings) -> bool {
+    components::dxmt_outdated(s) && !Bottle::all().iter().any(|b| wine::prefix_running(&b.dir))
+}
+
 /// True if setup has something to do on this launch.
 pub fn needed(s: &Settings, sys: &SystemInfo) -> bool {
     sys.is_macos
         && (!components::ok(Component::Wine, s)
             || !components::ok(Component::Dxvk, s)
-            || (wants_dxmt(sys) && !components::ok(Component::Dxmt, s))
+            || (wants_dxmt(sys) && (!components::ok(Component::Dxmt, s) || dxmt_update_due(s)))
             || (wants_d3dmetal(s, sys)
                 && !components::ok(Component::Gptk, s)
                 && (wine_d3dmetal(s).is_some() || find_gptk_source().is_some()))
@@ -143,15 +152,16 @@ pub fn run(s: &mut Settings, sys: &SystemInfo, progress: &mut dyn FnMut(&str)) -
         }
     }
 
-    if wants_dxmt(sys) && !components::ok(Component::Dxmt, s) {
-        progress("Downloading DXMT");
+    let old_dxmt = components::ok(Component::Dxmt, s) && dxmt_update_due(s);
+    if wants_dxmt(sys) && (old_dxmt || !components::ok(Component::Dxmt, s)) {
+        progress(if old_dxmt { "Updating DXMT" } else { "Downloading DXMT" });
         match fetch_component(Component::Dxmt, "3Shain/dxmt", DXMT_URL, |n| {
             n.starts_with("dxmt-") && n.ends_with(".tar.gz")
         }) {
             Ok(p) => {
                 s.dxmt_dir = Some(p);
                 changed = true;
-                steps.push(Step::done("DXMT installed"));
+                steps.push(Step::done(if old_dxmt { "DXMT updated" } else { "DXMT installed" }));
             }
             Err(e) => steps.push(Step::failed(format!("DXMT: {e:#}"))),
         }
@@ -204,6 +214,46 @@ pub fn run(s: &mut Settings, sys: &SystemInfo, progress: &mut dyn FnMut(&str)) -
         }
     }
     steps
+}
+
+/// Move YUTEA's data (bottles, Wine, settings) from the Library folder into
+/// `~/YUTEA/Data`, next to the games. A link stays behind, because bottles
+/// remember some of their files by the old location.
+pub fn gather() -> Result<PathBuf> {
+    if std::env::var_os("YUTEA_HOME").is_some() {
+        bail!("YUTEA_HOME is set, so YUTEA's data stays where that says");
+    }
+    if let Some(b) = Bottle::all().iter().find(|b| wine::prefix_running(&b.dir)) {
+        bail!("bottle \"{}\" is running. Quit its games and Steam first", b.config.name);
+    }
+    let to = paths::gathered_data_dir();
+    move_and_link(&paths::library_data_dir(), &to)?;
+    // Points the settings at the new place, and the copies of Wine are put
+    // together again there the next time something starts.
+    Settings::load();
+    runtime::reset_variants()?;
+    Ok(to)
+}
+
+fn move_and_link(from: &Path, to: &Path) -> Result<()> {
+    let kind = std::fs::symlink_metadata(from).with_context(|| format!("no YUTEA data at {}", from.display()))?;
+    if kind.is_symlink() {
+        bail!("already gathered: {} is a link", from.display());
+    }
+    if to.exists() {
+        bail!("{} already exists", to.display());
+    }
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    // A rename: instant, and it either happens completely or not at all.
+    std::fs::rename(from, to).with_context(|| format!("moving {} to {}", from.display(), to.display()))?;
+    #[cfg(unix)]
+    if let Err(e) = std::os::unix::fs::symlink(to, from) {
+        std::fs::rename(to, from)?;
+        return Err(e).with_context(|| format!("linking {}", from.display()));
+    }
+    Ok(())
 }
 
 fn install_rosetta() -> Result<()> {
@@ -298,9 +348,13 @@ fn download_extract(url: &str) -> Result<PathBuf> {
     std::fs::create_dir_all(&out)?;
     let archive = work.join(&name);
     let result = (|| -> Result<()> {
-        let mut cmd = curl();
-        cmd.args(["-fL", "--retry", "3", "--retry-delay", "2", "-o"]).arg(&archive).arg(url);
-        run_curl(&mut cmd).with_context(|| format!("downloading {name}"))?;
+        if let Some(own) = paths::bundled_part(&name) {
+            std::fs::copy(&own, &archive).with_context(|| format!("copying {}", own.display()))?;
+        } else {
+            let mut cmd = curl();
+            cmd.args(["-fL", "--retry", "3", "--retry-delay", "2", "-o"]).arg(&archive).arg(url);
+            run_curl(&mut cmd).with_context(|| format!("downloading {name}"))?;
+        }
         fsutil::run(Command::new("/usr/bin/tar").arg("-xf").arg(&archive).arg("-C").arg(&out))
             .with_context(|| format!("unpacking {name}"))?;
         Ok(())
@@ -436,4 +490,23 @@ fn import_gptk() -> Result<Option<PathBuf>> {
     let _ = Command::new("/usr/bin/hdiutil").arg("detach").arg(&mount).output();
     let _ = std::fs::remove_dir(&mount);
     result.map(Some)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn moves_data_once_and_leaves_a_link() {
+        let base = std::env::temp_dir().join(format!("yutea-gather-{}", std::process::id()));
+        let (from, to) = (base.join("Library/YUTEA"), base.join("YUTEA/Data"));
+        std::fs::create_dir_all(from.join("Bottles")).unwrap();
+        std::fs::write(from.join("settings.toml"), "x").unwrap();
+        move_and_link(&from, &to).unwrap();
+        assert_eq!(std::fs::read_to_string(to.join("settings.toml")).unwrap(), "x");
+        assert!(from.join("Bottles").is_dir(), "the old location still works");
+        assert!(move_and_link(&from, &to).is_err(), "never moved twice");
+        assert!(to.join("Bottles").is_dir());
+        std::fs::remove_dir_all(base).unwrap();
+    }
 }

@@ -82,10 +82,25 @@ impl Settings {
             .ok()
             .and_then(|t| toml::from_str(&t).ok())
             .unwrap_or_default();
-        if s.autodetect() {
+        let moved = s.follow_data_dir();
+        if s.autodetect() || moved {
             let _ = s.save();
         }
         s
+    }
+
+    /// Components inside YUTEA's data folder are found by where that folder is
+    /// now, so moving it doesn't lose them. Returns true if anything changed.
+    fn follow_data_dir(&mut self) -> bool {
+        let (old, new) = (paths::library_data_dir(), paths::data_dir());
+        let mut changed = false;
+        for slot in [&mut self.wine_root, &mut self.gptk_dir, &mut self.dxvk_dir, &mut self.dxmt_dir] {
+            if let Some(p) = slot.as_ref().and_then(|p| paths::rebase(p, &old, &new)) {
+                *slot = Some(p);
+                changed = true;
+            }
+        }
+        changed
     }
 
     pub fn save(&self) -> Result<()> {

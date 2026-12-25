@@ -8,11 +8,12 @@ echo "==> Quitting YUTEA"
 osascript -e 'quit app "YUTEA"' >/dev/null 2>&1 || true
 
 echo "==> Getting the latest code"
-if ! git diff --quiet || ! git diff --cached --quiet; then
-  git stash push -m "local changes before update" >/dev/null
-  echo "   (your local edits were saved with git stash)"
+# Local edits are kept, not set aside: they can hold fixes the app needs.
+git pull --ff-only --autostash
+if [[ -n "$(git ls-files --unmerged)" ]]; then
+  echo "Your local edits clash with the update. YUTEA was left as it was."
+  exit 1
 fi
-git pull --ff-only
 
 echo "==> Building (this can take a few minutes)"
 scripts/bundle-macos.sh

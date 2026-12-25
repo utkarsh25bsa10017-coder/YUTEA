@@ -367,7 +367,7 @@ impl YuteaApp {
         egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 if self.tasks.is_busy() {
-                    ui.spinner();
+                    busy_dots(ui);
                     ui.label(self.tasks.running_labels().join(" · "));
                 } else if let Some((ok, msg)) = self.tasks.log.front() {
                     let first = msg.lines().next().unwrap_or_default();
@@ -626,8 +626,20 @@ impl eframe::App for YuteaApp {
         self.dialogs(ctx);
         self.hud.show(ctx, &self.settings);
 
-        if self.tasks.is_busy() {
+        // Finished jobs and new progress text ask for a redraw themselves.
+        if self.tasks.is_busy() && ctx.input(|i| i.focused) {
             ctx.request_repaint_after(std::time::Duration::from_millis(500));
         }
+    }
+}
+
+/// Shows that a job is running. A game counts as a job for as long as it's
+/// open, so this moves twice a second at most: egui's spinner redraws the
+/// window nonstop, which takes processor and graphics power from the game.
+fn busy_dots(ui: &mut egui::Ui) {
+    let lit = (ui.input(|i| i.time) * 2.0) as usize % 3;
+    for n in 0..3 {
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(5.0, 12.0), egui::Sense::hover());
+        ui.painter().circle_filled(rect.center(), 2.5, if n == lit { ACCENT } else { MUTED });
     }
 }

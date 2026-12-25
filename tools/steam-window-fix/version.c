@@ -1,5 +1,6 @@
 /* YUTEA's Steam window fix: a stand-in for version.dll that sits next to
- * steamwebhelper.exe.
+ * steamwebhelper.exe. Rockstar's SocialClubHelper.exe, which shows the
+ * launcher's sign-in page, is the same kind of program and gets it too.
  *
  * Steam's window is drawn by steamwebhelper.exe (Chromium). Chromium draws
  * from a separate GPU process into a window that belongs to the main process.
@@ -96,7 +97,7 @@ static void add_flags(void)
 
     if (!n || n >= MAX_PATH || !cmd->Buffer) return;
     for (i = 0; i < n; i++) if (exe[i] >= 'A' && exe[i] <= 'Z') exe[i] += 'a' - 'A';
-    if (!contains(exe, L"steamwebhelper.exe")) return;
+    if (!contains(exe, L"steamwebhelper.exe") && !contains(exe, L"socialclubhelper.exe")) return;
     /* Only the main process: Chromium's child processes have --type=... */
     if (contains(cmd->Buffer, L"--type=") || contains(cmd->Buffer, L"--in-process-gpu")) return;
 

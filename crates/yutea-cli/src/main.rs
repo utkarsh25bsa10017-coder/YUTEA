@@ -16,6 +16,8 @@ struct Cli {
 enum Cmd {
     /// Find or download Wine, DXVK, DXMT and D3DMetal automatically.
     Setup,
+    /// Move bottles, Wine and settings into the one YUTEA folder (~/YUTEA/Data).
+    Gather,
     /// List bottles and their launchers.
     List,
     /// Create a bottle, optionally with Steam in it.
@@ -95,6 +97,10 @@ fn main() -> Result<()> {
                 };
                 println!("{mark} {}", step.message);
             }
+        }
+        Cmd::Gather => {
+            let to = yutea_core::setup::gather()?;
+            println!("Everything is now in {}", to.display());
         }
         Cmd::List => {
             for b in Bottle::all() {

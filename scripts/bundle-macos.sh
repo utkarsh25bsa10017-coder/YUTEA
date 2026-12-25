@@ -61,6 +61,15 @@ if [[ "$HAVE_ICON" == 1 ]]; then
   cp target/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 fi
 
+# Release files of Wine, DXVK and DXMT, named as on GitHub. With them inside,
+# the app sets itself up and repairs itself without downloading anything.
+if compgen -G "parts/*.tar.*" >/dev/null; then
+  mkdir -p "$APP/Contents/Resources/Parts"
+  cp -c parts/*.tar.* "$APP/Contents/Resources/Parts/" 2>/dev/null \
+    || cp parts/*.tar.* "$APP/Contents/Resources/Parts/"
+  echo "==> Built-in parts: $(ls "$APP/Contents/Resources/Parts" | wc -l | tr -d ' ')"
+fi
+
 # Ad-hoc signature so macOS runs the app on this Mac.
 codesign --force --deep --sign - "$APP"
 echo

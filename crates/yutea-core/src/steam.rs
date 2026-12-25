@@ -115,8 +115,15 @@ const WINDOW_FIX: &[u8] = include_bytes!("../../../tools/steam-window-fix/versio
 /// rest of itself: the first window it opens after that needs the fix too.
 pub fn install_window_fix(b: &Bottle) -> Result<()> {
     let cef = steam_dir(b).join("bin/cef");
-    // The 64-bit builds of Steam's browser: Windows 10+ and Windows 7/8.
-    for dir in ["cef.win64", "cef.win7x64"].map(|d| cef.join(d)) {
+    let dirs = [
+        // The 64-bit builds of Steam's browser: Windows 10+ and Windows 7/8.
+        cef.join("cef.win64"),
+        cef.join("cef.win7x64"),
+        // The sign-in page of Rockstar's launcher (GTA V, RDR2). Steam
+        // installs it on the first Play, right before that page opens.
+        b.drive_c().join("Program Files/Rockstar Games/Social Club"),
+    ];
+    for dir in dirs {
         let dll = dir.join("version.dll");
         if std::fs::read(&dll).is_ok_and(|d| d == WINDOW_FIX) {
             continue;

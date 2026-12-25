@@ -102,8 +102,14 @@ rm -rf /Applications/YUTEA.app && mv dist/YUTEA.app /Applications/
 ```
 Use `mv`, not `cp`: a copy left in `dist/` shows up as a second YUTEA in
 Launchpad and Spotlight.
-The source code goes in `~/YUTEA-source`. Keep it out of `~/YUTEA`, which is the
-folder Steam downloads your games into.
+Clone into `~/YUTEA-source`, not straight into `~/YUTEA`: that's the folder Steam
+downloads your games into.
+
+**Optional: everything in one place.** Put the release files of Wine, DXVK and
+DXMT (the ones named in `crates/yutea-core/src/setup.rs`) in a `parts/` folder
+before building, and the app carries its own copies: it sets itself up and
+repairs itself without downloading them. `yutea gather` then moves the bottles,
+Wine and settings into `~/YUTEA/Data`. Quit games, Steam and YUTEA first.
 
 The first build takes a few minutes and ends with **"Built dist/YUTEA.app"**.
 If it stops with `error[...]` lines, copy the whole output and report it.
@@ -299,6 +305,10 @@ Silicon and Intel: `UNIVERSAL=1 scripts/bundle-macos.sh`.
 | `~/Library/Application Support/YUTEA/Runtimes` | Per-backend Wine copies (APFS clones) |
 | `~/YUTEA` | Game library, drive **X:** |
 | `~/Applications/YUTEA Launchers` | Mac apps created from launchers |
+
+After `yutea gather` the first three are in `~/YUTEA/Data`, and
+`~/Library/Application Support/YUTEA` is a link to it. Keep the link: bottles
+remember some files by that path.
 
 Set `YUTEA_HOME` to keep app data somewhere else.
 

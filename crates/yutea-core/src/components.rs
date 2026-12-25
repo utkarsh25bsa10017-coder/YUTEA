@@ -1,7 +1,8 @@
 //! The pieces YUTEA runs on top of: Wine, D3DMetal (GPTK), DXVK and DXMT.
 //!
-//! YUTEA does not ship any of them. The user installs or downloads them and
-//! points YUTEA at them (or imports a copy into YUTEA's data folder).
+//! None of them are in YUTEA's source. An app built with `parts/` carries its
+//! own copies; otherwise setup downloads them, or the user points YUTEA at them
+//! (or imports a copy into YUTEA's data folder).
 
 use crate::{fsutil, paths, settings::Settings};
 use anyhow::{bail, Result};
@@ -95,6 +96,23 @@ pub fn is_valid(kind: Component, dir: &Path) -> bool {
 
 pub fn ok(kind: Component, s: &Settings) -> bool {
     kind.path(s).is_some_and(|p| is_valid(kind, p))
+}
+
+/// DXMT before 0.81 stops any program that draws with Direct2D, such as the
+/// Rockstar Games Launcher ("Unable to launch game, please try reinstalling
+/// the game"). Those versions log this message just before they do.
+const DXMT_NO_DIRECT2D: &[u8] = b"SwapDeviceContextState\0\"SwapDeviceContextState\"\0";
+
+/// Is the DXMT in use too old for Rockstar's launcher?
+pub fn dxmt_outdated(s: &Settings) -> bool {
+    Component::Dxmt
+        .path(s)
+        .and_then(|p| std::fs::read(p.join("x86_64-windows/d3d11.dll")).ok())
+        .is_some_and(|d| lacks_direct2d(&d))
+}
+
+fn lacks_direct2d(d3d11: &[u8]) -> bool {
+    d3d11.windows(DXMT_NO_DIRECT2D.len()).any(|w| w == DXMT_NO_DIRECT2D)
 }
 
 /// Accept the folder the user picked, or the obvious sub-folder inside it
@@ -246,4 +264,16 @@ pub fn detect_gptk_volume() -> Option<PathBuf> {
             })
         })
         .find_map(|p| normalize(Component::Gptk, &p))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spots_dxmt_without_direct2d() {
+        assert!(lacks_direct2d(b"x\0SwapDeviceContextState\0\"SwapDeviceContextState\"\0Upda"));
+        // 0.81 only has the function's own name.
+        assert!(!lacks_direct2d(b"ImmediateContext22SwapDeviceContextStateEP22ID3D"));
+    }
 }
